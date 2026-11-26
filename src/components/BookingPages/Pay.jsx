@@ -35,6 +35,18 @@ const PaymentModal = ({
                             <span className="font-bold text-slate-800">{form.full_name}</span>
                         </div>
                         <div className="flex justify-between text-sm">
+                            <span className="text-slate-500">Số CCCD:</span>
+                            <span className="font-semibold text-slate-800">{form.id_card || "Chưa cung cấp"}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                            <span className="text-slate-500">Điện thoại:</span>
+                            <span className="font-semibold text-slate-800">{form.phone || "Chưa cung cấp"}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
+                            <span className="text-slate-500">Email:</span>
+                            <span className="font-semibold text-slate-800">{form.email || "Chưa cung cấp"}</span>
+                        </div>
+                        <div className="flex justify-between text-sm">
                             <span className="text-slate-500">Thời gian:</span>
                             <span className="font-semibold text-slate-800">
                                 {form.check_in} → {form.check_out} ({bookingSummary.nights || 1} đêm)
