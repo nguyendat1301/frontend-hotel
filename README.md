@@ -35,7 +35,7 @@
 - **Real-Time Search**: Search and filter available rooms across custom check-in and check-out date ranges.
 - **Multi-Room Booking**: Reserve individual or multiple rooms in a single checkout workflow with automated stay calculation and pricing breakdowns.
 - **Self-Service Reservations**: Review current and historical bookings under "My Bookings" with self-cancellation capabilities.
-- **Authentication & Security**: Email/password authentication, Google OAuth 2.0 single sign-on, JWT token decoding, and password reset flows (Forgot & Reset Password).
+- **Authentication & Security**: Email/password authentication, Google OAuth 2.0 single sign-on, 15-minute access JWT with a 5-day refresh JWT, and password reset flows (Forgot & Reset Password).
 - **Profile Management**: View and modify guest contact details.
 
 ### Hotel Administration & Operations
@@ -127,6 +127,9 @@ Ensure you have the following installed on your machine:
 
 > [!TIP]
 > If you are not utilizing Google Single Sign-On for local development, you can still sign in using registered email and password credentials.
+
+> [!IMPORTANT]
+> For Google sign-in, add the exact frontend origin (for local development, `http://localhost:5173`) to **Authorized JavaScript origins** for the OAuth client in Google Cloud Console. Add your deployed frontend origin there as well. A Google Identity Services message saying the origin is not allowed is fixed in that OAuth client configuration, not by changing the API URL.
 
 4. Start the local development server:
    ```bash

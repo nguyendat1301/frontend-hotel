@@ -10,6 +10,8 @@ const api = axios.create({
   },
 });
 
+let refreshPromise = null;
+
 // Add token to requests (nếu cần fallback)
 api.interceptors.request.use(
   (config) => {
@@ -21,11 +23,11 @@ api.interceptors.request.use(
 const unauthenticatedEndpoints = new Set([
   '/login',
   '/google-login',
+  '/refresh',
   '/register',
   '/forgot-password',
   '/reset-password',
   '/logout',
-  '/profile',
 ]);
 
 const getRequestPath = (url = '') => {
@@ -36,13 +38,37 @@ const getRequestPath = (url = '') => {
 // Handle expired sessions without forcing a full page reload.
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (
-      error.response?.status === 401 &&
-      !unauthenticatedEndpoints.has(getRequestPath(error.config?.url))
-    ) {
-      window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT));
+  async (error) => {
+    const config = error.config;
+    const requestPath = getRequestPath(config?.url);
+
+    if (error.response?.status !== 401 || !config) {
+      return Promise.reject(error);
     }
+
+    if (!unauthenticatedEndpoints.has(requestPath)) {
+      if (config._retry) {
+        window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT));
+        return Promise.reject(error);
+      }
+
+      config._retry = true;
+      try {
+        if (!refreshPromise) {
+          refreshPromise = api.post('/refresh').finally(() => {
+            refreshPromise = null;
+          });
+        }
+        await refreshPromise;
+        return api(config);
+      } catch (refreshError) {
+        if (refreshError.response?.status === 401) {
+          window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT));
+        }
+        return Promise.reject(refreshError);
+      }
+    }
+
     return Promise.reject(error);
   }
 );
