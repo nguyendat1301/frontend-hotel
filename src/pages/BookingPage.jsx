@@ -4,7 +4,8 @@ import { useNavigate } from "react-router-dom";
 import {
   Calendar, User, CreditCard, Phone, Mail,
   CheckCircle2, MapPin, Star, Info, X, ShieldCheck, Users,
-  Plus, Minus, Trash2, BedDouble, AlertCircle, Sparkles
+  Plus, Minus, Trash2, BedDouble, AlertCircle, Sparkles,
+  ScanLine, FileImage
 } from "lucide-react";
 import Navbar from "../components/Home/HomeNavabar";
 import Footer from "../components/Home/HomeFooter";
@@ -34,6 +35,9 @@ const BookingPage = () => {
   const [searchAttempted, setSearchAttempted] = useState(false);
   const [availabilityMessage, setAvailabilityMessage] = useState("");
   const [dateChangeNotice, setDateChangeNotice] = useState("");
+  const [idCardPhotos, setIdCardPhotos] = useState({ front: null, back: null });
+  const [scanningIdCard, setScanningIdCard] = useState(false);
+  const [idCardMessage, setIdCardMessage] = useState("");
 
   // State cho Modal chi tiết
   const [viewingRoomDetail, setViewingRoomDetail] = useState(null);
@@ -86,6 +90,48 @@ const BookingPage = () => {
       setAvailableRooms([]);
       setSearchAttempted(false);
       setAvailabilityMessage("");
+    }
+  };
+
+  const handleIdCardPhotoChange = (side, event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setIdCardMessage("Vui lòng chọn ảnh JPG, PNG hoặc WebP.");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setIdCardMessage("Mỗi ảnh CCCD không được vượt quá 5 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    setIdCardPhotos((previous) => ({ ...previous, [side]: file }));
+    setIdCardMessage("");
+  };
+
+  const handleScanIdCard = async () => {
+    if (!idCardPhotos.front || !idCardPhotos.back) {
+      setIdCardMessage("Vui lòng tải ảnh cả mặt trước và mặt sau CCCD.");
+      return;
+    }
+
+    setScanningIdCard(true);
+    setIdCardMessage("");
+    try {
+      const { data } = await bookingService.scanIdCard(idCardPhotos);
+      setForm((previous) => ({
+        ...previous,
+        ...(data.full_name ? { full_name: data.full_name } : {}),
+        ...(data.id_card ? { id_card: data.id_card } : {}),
+      }));
+      setIdCardMessage("Đã điền thông tin nhận diện. Vui lòng kiểm tra và chỉnh sửa nếu cần trước khi đặt phòng.");
+    } catch (error) {
+      setIdCardMessage(error.response?.data?.message || "Không thể nhận diện CCCD. Vui lòng thử lại.");
+    } finally {
+      setScanningIdCard(false);
     }
   };
 

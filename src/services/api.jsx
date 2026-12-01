@@ -28,6 +28,8 @@ const unauthenticatedEndpoints = new Set([
   '/forgot-password',
   '/reset-password',
   '/logout',
+  '/profile',
+  '/chatbot',
 ]);
 
 const getRequestPath = (url = '') => {
