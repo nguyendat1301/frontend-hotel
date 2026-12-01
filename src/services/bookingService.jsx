@@ -3,6 +3,15 @@ import api from "./api";
 
 const createBooking = (bookingData) => api.post("/bookings", bookingData);
 
+const scanIdCard = ({ front, back }) => {
+    const formData = new FormData();
+    formData.append("front", front);
+    formData.append("back", back);
+    return api.post("/bookings/scan-id-card", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+    });
+};
+
 const getBookings = (config) => api.get("/bookings", config);
 
 const getMyBookings = (config) => api.get("/bookings/my-bookings", config);
@@ -15,6 +24,7 @@ const deleteBooking = (id) => api.delete(`/bookings/${id}`);
 
 export const bookingService = {
     createBooking,
+    scanIdCard,
     getBookings,
     getMyBookings,
     updateStatus,
