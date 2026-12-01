@@ -109,7 +109,6 @@ const Login = () => {
             <GoogleLogin
               onSuccess={handleGoogleSuccess}
               onError={() => setError('Google Login Failed')}
-              useOneTap
             />
           </div>
 

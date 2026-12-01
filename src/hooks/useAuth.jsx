@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import Loading from '../pages/Loading';
@@ -10,6 +10,7 @@ const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState('');
+  const profileRequestRef = useRef(null);
 
   useEffect(() => {
     const handleSessionExpired = () => {
@@ -29,8 +30,11 @@ const AuthProvider = ({ children }) => {
     let isMounted = true;
 
     const loadProfile = async () => {
+      const profileRequest = profileRequestRef.current || api.get('/profile');
+      profileRequestRef.current = profileRequest;
+
       try {
-        const response = await api.get('/profile');
+        const response = await profileRequest;
         const profile = response.data;
         const authenticatedUser = {
           ...profile,
@@ -50,6 +54,9 @@ const AuthProvider = ({ children }) => {
           setAuthError('Không thể xác thực phiên đăng nhập. Vui lòng tải lại trang.');
         }
       } finally {
+        if (profileRequestRef.current === profileRequest) {
+          profileRequestRef.current = null;
+        }
         if (isMounted) setIsLoading(false);
       }
     };
