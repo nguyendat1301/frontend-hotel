@@ -16,3 +16,18 @@ export async function sendChatMessage(message, history = [], sessionId = null) {
     });
     return response.data;
 }
+
+export async function createBookingDraft(data) {
+    const response = await api.post('/ai/booking-drafts', data);
+    return response.data.draft;
+}
+
+export async function confirmBookingDraft(id, data) {
+    const response = await api.post(`/ai/booking-drafts/${id}/confirm`, data);
+    return response.data;
+}
+
+export async function cancelBookingDraft(id) {
+    const response = await api.post(`/ai/booking-drafts/${id}/cancel`);
+    return response.data;
+}

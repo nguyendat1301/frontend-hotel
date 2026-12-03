@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { FiMessageSquare, FiX, FiSend, FiMinimize2, FiBook } from 'react-icons/fi';
-import { sendChatMessage } from '../services/chatbotService';
+import {
+    sendChatMessage,
+    confirmBookingDraft,
+    cancelBookingDraft,
+} from '../services/chatbotService';
 
 // ============================================================
 // CONSTANTS
@@ -44,7 +48,7 @@ const CATEGORY_LABELS = {
 // ============================================================
 
 /** Bubble tin nhắn */
-function MessageBubble({ msg }) {
+function MessageBubble({ msg, onConfirmDraft, onCancelDraft, draftActionLoading }) {
     const isUser = msg.role === 'user';
 
     return (
@@ -69,6 +73,33 @@ function MessageBubble({ msg }) {
                 >
                     {msg.text}
                 </div>
+
+                {!isUser && msg.draft && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-white/80">
+                        <p className="font-bold text-amber-300">Bản đặt phòng đề xuất</p>
+                        <p>Nhận phòng: {msg.draft.check_in_date}</p>
+                        <p>Trả phòng: {msg.draft.check_out_date}</p>
+                        <p>Tổng: {Number(msg.draft.total_price).toLocaleString('vi-VN')} VNĐ</p>
+                        <div className="mt-2 flex gap-2">
+                            <button
+                                type="button"
+                                disabled={draftActionLoading === msg.draft.id}
+                                onClick={() => onConfirmDraft(msg.draft.id)}
+                                className="rounded-lg bg-amber-500 px-3 py-1.5 font-bold text-black disabled:opacity-50"
+                            >
+                                Xác nhận đặt phòng
+                            </button>
+                            <button
+                                type="button"
+                                disabled={draftActionLoading === msg.draft.id}
+                                onClick={() => onCancelDraft(msg.draft.id)}
+                                className="rounded-lg border border-white/15 px-3 py-1.5 text-white/70 disabled:opacity-50"
+                            >
+                                Hủy
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 {/* Sources badges (chỉ hiển thị cho bot) */}
                 {!isUser && msg.sources && msg.sources.length > 0 && (
@@ -122,6 +153,7 @@ export default function ChatbotWidget() {
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [showQuick, setShowQuick] = useState(true);
+    const [draftActionLoading, setDraftActionLoading] = useState(null);
 
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
@@ -194,6 +226,7 @@ export default function ChatbotWidget() {
                     role: 'bot',
                     text: data.answer,
                     sources: data.sources || [],
+                    draft: data.bookingDraft || null,
                 },
             ]);
         } catch (error) {
@@ -227,6 +260,62 @@ export default function ChatbotWidget() {
             handleSend();
         }
     };
+
+    const handleConfirmDraft = useCallback(async (draftId) => {
+        setDraftActionLoading(draftId);
+        try {
+            const result = await confirmBookingDraft(draftId, {});
+            setMessages((prev) => [
+                ...prev,
+                {
+                    id: Date.now(),
+                    role: 'bot',
+                    text: `${result.message}. Mã đặt phòng: ${result.bookingId}`,
+                    sources: [],
+                },
+            ]);
+        } catch (error) {
+            setMessages((prev) => [
+                ...prev,
+                {
+                    id: Date.now(),
+                    role: 'bot',
+                    text: error.response?.data?.message || 'Không thể xác nhận booking draft.',
+                    sources: [],
+                },
+            ]);
+        } finally {
+            setDraftActionLoading(null);
+        }
+    }, []);
+
+    const handleCancelDraft = useCallback(async (draftId) => {
+        setDraftActionLoading(draftId);
+        try {
+            await cancelBookingDraft(draftId);
+            setMessages((prev) => [
+                ...prev,
+                {
+                    id: Date.now(),
+                    role: 'bot',
+                    text: 'Đã hủy bản đặt phòng. Bạn có thể yêu cầu tìm phòng khác.',
+                    sources: [],
+                },
+            ]);
+        } catch (error) {
+            setMessages((prev) => [
+                ...prev,
+                {
+                    id: Date.now(),
+                    role: 'bot',
+                    text: error.response?.data?.message || 'Không thể hủy booking draft.',
+                    sources: [],
+                },
+            ]);
+        } finally {
+            setDraftActionLoading(null);
+        }
+    }, []);
 
     return (
         <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-3">
@@ -279,7 +368,13 @@ export default function ChatbotWidget() {
                             {/* Danh sách tin nhắn */}
                             <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
                                 {messages.map((msg) => (
-                                    <MessageBubble key={msg.id} msg={msg} />
+                                    <MessageBubble
+                                        key={msg.id}
+                                        msg={msg}
+                                        onConfirmDraft={handleConfirmDraft}
+                                        onCancelDraft={handleCancelDraft}
+                                        draftActionLoading={draftActionLoading}
+                                    />
                                 ))}
 
                                 {isLoading && <TypingIndicator />}
