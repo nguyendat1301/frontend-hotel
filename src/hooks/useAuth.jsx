@@ -3,7 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import Loading from '../pages/Loading';
 import { AuthContext } from './AuthContext';
-import { AUTH_SESSION_EXPIRED_EVENT } from '../services/authEvents';
+import {
+  AUTH_SESSION_EXPIRED_EVENT,
+  CHATBOT_HISTORY_CLEAR_EVENT,
+} from '../services/authEvents';
 
 const AuthProvider = ({ children }) => {
   const navigate = useNavigate();
@@ -14,6 +17,7 @@ const AuthProvider = ({ children }) => {
   useEffect(() => {
     const handleSessionExpired = () => {
       localStorage.removeItem('user');
+      window.dispatchEvent(new Event(CHATBOT_HISTORY_CLEAR_EVENT));
       setUser(null);
       setAuthError('');
       navigate('/login', { replace: true });
@@ -66,6 +70,7 @@ const AuthProvider = ({ children }) => {
       ...response.data.user,
       role: response.data.user.role_user || response.data.user.role,
     };
+    window.dispatchEvent(new Event(CHATBOT_HISTORY_CLEAR_EVENT));
     setUser(userData);
     setAuthError('');
     return response.data;
@@ -77,6 +82,7 @@ const AuthProvider = ({ children }) => {
       ...response.data.user,
       role: response.data.user.role_user || response.data.user.role,
     };
+    window.dispatchEvent(new Event(CHATBOT_HISTORY_CLEAR_EVENT));
     setUser(userData);
     setAuthError('');
     return response.data;
@@ -89,6 +95,7 @@ const AuthProvider = ({ children }) => {
       console.error('Logout error', e);
     }
     localStorage.removeItem('user');
+    window.dispatchEvent(new Event(CHATBOT_HISTORY_CLEAR_EVENT));
     setUser(null);
     setAuthError('');
     setIsLoading(false);

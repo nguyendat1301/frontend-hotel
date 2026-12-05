@@ -5,6 +5,7 @@ import {
     confirmBookingDraft,
     cancelBookingDraft,
 } from '../services/chatbotService';
+import { CHATBOT_HISTORY_CLEAR_EVENT } from '../services/authEvents';
 
 // ============================================================
 // CONSTANTS
@@ -157,9 +158,25 @@ export default function ChatbotWidget() {
 
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
+    const historyGenerationRef = useRef(0);
 
     // sessionId cố định cho tab này (dùng để theo dõi phiên)
     const sessionId = useRef(`session_${Date.now()}`);
+
+    useEffect(() => {
+        const clearHistory = () => {
+            historyGenerationRef.current += 1;
+            sessionId.current = `session_${Date.now()}`;
+            setMessages([WELCOME_MSG]);
+            setInput('');
+            setIsLoading(false);
+            setShowQuick(true);
+            setDraftActionLoading(null);
+        };
+
+        window.addEventListener(CHATBOT_HISTORY_CLEAR_EVENT, clearHistory);
+        return () => window.removeEventListener(CHATBOT_HISTORY_CLEAR_EVENT, clearHistory);
+    }, []);
 
     // Scroll xuống cuối khi có tin nhắn mới
     useEffect(() => {
@@ -195,6 +212,7 @@ export default function ChatbotWidget() {
     const handleSend = useCallback(async (overrideText) => {
         const messageText = (overrideText || input).trim();
         if (!messageText || isLoading) return;
+        const generation = historyGenerationRef.current;
 
         setInput('');
         setShowQuick(false);
@@ -219,6 +237,7 @@ export default function ChatbotWidget() {
                 sessionId.current
             );
 
+            if (historyGenerationRef.current !== generation) return;
             setMessages((prev) => [
                 ...prev,
                 {
@@ -230,6 +249,7 @@ export default function ChatbotWidget() {
                 },
             ]);
         } catch (error) {
+            if (historyGenerationRef.current !== generation) return;
             const status = error.response?.status;
             let errorText;
 
@@ -250,7 +270,9 @@ export default function ChatbotWidget() {
                 { id: Date.now() + 1, role: 'bot', text: errorText, sources: [] },
             ]);
         } finally {
-            setIsLoading(false);
+            if (historyGenerationRef.current === generation) {
+                setIsLoading(false);
+            }
         }
     }, [input, isLoading, messages, buildHistory]);
 
@@ -262,9 +284,11 @@ export default function ChatbotWidget() {
     };
 
     const handleConfirmDraft = useCallback(async (draftId) => {
+        const generation = historyGenerationRef.current;
         setDraftActionLoading(draftId);
         try {
             const result = await confirmBookingDraft(draftId, {});
+            if (historyGenerationRef.current !== generation) return;
             setMessages((prev) => [
                 ...prev,
                 {
@@ -275,6 +299,7 @@ export default function ChatbotWidget() {
                 },
             ]);
         } catch (error) {
+            if (historyGenerationRef.current !== generation) return;
             setMessages((prev) => [
                 ...prev,
                 {
@@ -285,14 +310,18 @@ export default function ChatbotWidget() {
                 },
             ]);
         } finally {
-            setDraftActionLoading(null);
+            if (historyGenerationRef.current === generation) {
+                setDraftActionLoading(null);
+            }
         }
     }, []);
 
     const handleCancelDraft = useCallback(async (draftId) => {
+        const generation = historyGenerationRef.current;
         setDraftActionLoading(draftId);
         try {
             await cancelBookingDraft(draftId);
+            if (historyGenerationRef.current !== generation) return;
             setMessages((prev) => [
                 ...prev,
                 {
@@ -303,6 +332,7 @@ export default function ChatbotWidget() {
                 },
             ]);
         } catch (error) {
+            if (historyGenerationRef.current !== generation) return;
             setMessages((prev) => [
                 ...prev,
                 {
@@ -313,7 +343,9 @@ export default function ChatbotWidget() {
                 },
             ]);
         } finally {
-            setDraftActionLoading(null);
+            if (historyGenerationRef.current === generation) {
+                setDraftActionLoading(null);
+            }
         }
     }, []);
 
