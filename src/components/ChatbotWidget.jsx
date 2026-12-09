@@ -49,7 +49,7 @@ const CATEGORY_LABELS = {
 // ============================================================
 
 /** Bubble tin nhắn */
-function MessageBubble({ msg, onConfirmDraft, onCancelDraft, draftActionLoading }) {
+function MessageBubble({ msg, onOpenDraftPayment, onCancelDraft, draftActionLoading }) {
     const isUser = msg.role === 'user';
 
     return (
@@ -78,14 +78,23 @@ function MessageBubble({ msg, onConfirmDraft, onCancelDraft, draftActionLoading 
                 {!isUser && msg.draft && (
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-white/80">
                         <p className="font-bold text-amber-300">Bản đặt phòng đề xuất</p>
+                        {msg.draft.rooms?.map((room) => (
+                            <p key={room.id}>
+                                {room.room_name} · Phòng {room.room_number} · {room.guest_count} khách · {Number(room.price_per_night).toLocaleString('vi-VN')} VNĐ/đêm
+                            </p>
+                        ))}
+                        <p>Số phòng: {msg.draft.rooms?.length || 0}</p>
                         <p>Nhận phòng: {msg.draft.check_in_date}</p>
                         <p>Trả phòng: {msg.draft.check_out_date}</p>
                         <p>Tổng: {Number(msg.draft.total_price).toLocaleString('vi-VN')} VNĐ</p>
+                        <p className="mt-1 whitespace-pre-wrap text-white/60">
+                            {msg.draft.cancellation_policy}
+                        </p>
                         <div className="mt-2 flex gap-2">
                             <button
                                 type="button"
                                 disabled={draftActionLoading === msg.draft.id}
-                                onClick={() => onConfirmDraft(msg.draft.id)}
+                                onClick={() => onOpenDraftPayment(msg.draft)}
                                 className="rounded-lg bg-amber-500 px-3 py-1.5 font-bold text-black disabled:opacity-50"
                             >
                                 Xác nhận đặt phòng
@@ -100,6 +109,12 @@ function MessageBubble({ msg, onConfirmDraft, onCancelDraft, draftActionLoading 
                             </button>
                         </div>
                     </div>
+                )}
+
+                {!isUser && msg.draftNotice && (
+                    <p className="rounded-xl border border-white/10 bg-white/5 p-2 text-[11px] text-amber-200">
+                        {msg.draftNotice}
+                    </p>
                 )}
 
                 {/* Sources badges (chỉ hiển thị cho bot) */}
@@ -155,6 +170,7 @@ export default function ChatbotWidget() {
     const [isLoading, setIsLoading] = useState(false);
     const [showQuick, setShowQuick] = useState(true);
     const [draftActionLoading, setDraftActionLoading] = useState(null);
+    const [draftCheckout, setDraftCheckout] = useState(null);
 
     const messagesEndRef = useRef(null);
     const inputRef = useRef(null);
@@ -172,6 +188,7 @@ export default function ChatbotWidget() {
             setIsLoading(false);
             setShowQuick(true);
             setDraftActionLoading(null);
+            setDraftCheckout(null);
         };
 
         window.addEventListener(CHATBOT_HISTORY_CLEAR_EVENT, clearHistory);
@@ -246,6 +263,7 @@ export default function ChatbotWidget() {
                     text: data.answer,
                     sources: data.sources || [],
                     draft: data.bookingDraft || null,
+                    draftNotice: data.bookingDraftNotice || null,
                 },
             ]);
         } catch (error) {
@@ -283,12 +301,24 @@ export default function ChatbotWidget() {
         }
     };
 
-    const handleConfirmDraft = useCallback(async (draftId) => {
+    const handleOpenDraftPayment = useCallback((draft) => {
+        const total = Number(draft.total_price) || 0;
+        setDraftCheckout({ draft, paymentAmount: Math.round(total / 2) });
+    }, []);
+
+    const handleConfirmDraft = useCallback(async (draftId, paymentAmount) => {
         const generation = historyGenerationRef.current;
         setDraftActionLoading(draftId);
         try {
-            const result = await confirmBookingDraft(draftId, {});
+            const result = await confirmBookingDraft(draftId, {
+                payment_amount: paymentAmount,
+                payment_method: 'transfer',
+            });
             if (historyGenerationRef.current !== generation) return;
+            setDraftCheckout(null);
+            setMessages((prev) => prev.map((msg) =>
+                msg.draft?.id === draftId ? { ...msg, draft: null } : msg
+            ));
             setMessages((prev) => [
                 ...prev,
                 {
@@ -300,12 +330,24 @@ export default function ChatbotWidget() {
             ]);
         } catch (error) {
             if (historyGenerationRef.current !== generation) return;
+            const errorData = error.response?.data;
+            if (errorData?.priceChanged) {
+                setMessages((prev) => prev.map((msg) => (
+                    msg.draft?.id === draftId
+                        ? { ...msg, draft: { ...msg.draft, total_price: errorData.total_price } }
+                        : msg
+                )));
+                setDraftCheckout((current) => current?.draft?.id === draftId ? {
+                    draft: { ...current.draft, total_price: errorData.total_price },
+                    paymentAmount: Math.round(Number(errorData.total_price) / 2),
+                } : current);
+            }
             setMessages((prev) => [
                 ...prev,
                 {
                     id: Date.now(),
                     role: 'bot',
-                    text: error.response?.data?.message || 'Không thể xác nhận booking draft.',
+                    text: errorData?.message || 'Không thể xác nhận booking draft.',
                     sources: [],
                 },
             ]);
@@ -322,8 +364,9 @@ export default function ChatbotWidget() {
         try {
             await cancelBookingDraft(draftId);
             if (historyGenerationRef.current !== generation) return;
+            setDraftCheckout((prev) => (prev?.draft?.id === draftId ? null : prev));
             setMessages((prev) => [
-                ...prev,
+                ...prev.map((msg) => (msg.draft?.id === draftId ? { ...msg, draft: null } : msg)),
                 {
                     id: Date.now(),
                     role: 'bot',
@@ -403,7 +446,7 @@ export default function ChatbotWidget() {
                                     <MessageBubble
                                         key={msg.id}
                                         msg={msg}
-                                        onConfirmDraft={handleConfirmDraft}
+                                        onOpenDraftPayment={handleOpenDraftPayment}
                                         onCancelDraft={handleCancelDraft}
                                         draftActionLoading={draftActionLoading}
                                     />
@@ -460,6 +503,96 @@ export default function ChatbotWidget() {
                             </div>
                         </>
                     )}
+                </div>
+            )}
+
+            {draftCheckout && (
+                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
+                    <div className="w-full max-w-sm rounded-2xl bg-[#181818] border border-white/10 shadow-2xl">
+                        <div className="rounded-t-2xl bg-amber-500 px-5 py-4 text-black">
+                            <p className="font-bold">Thanh toán đặt phòng</p>
+                            <p className="text-xs opacity-70">Chọn thanh toán cọc hoặc thanh toán toàn bộ</p>
+                        </div>
+                        <div className="space-y-4 p-5">
+                            <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white/80">
+                                {draftCheckout.draft.rooms?.map((room) => (
+                                    <p key={room.id}>
+                                        {room.room_name} · Phòng {room.room_number} · {room.guest_count} khách
+                                    </p>
+                                ))}
+                                <p>Số phòng: {draftCheckout.draft.rooms?.length || 0}</p>
+                                <p>Nhận phòng: {draftCheckout.draft.check_in_date}</p>
+                                <p>Trả phòng: {draftCheckout.draft.check_out_date}</p>
+                                <p className="mt-2 whitespace-pre-wrap text-white/50">
+                                    {draftCheckout.draft.cancellation_policy}
+                                </p>
+                                <p className="mt-2 text-lg font-bold text-amber-300">
+                                    Tổng: {Number(draftCheckout.draft.total_price).toLocaleString('vi-VN')} VNĐ
+                                </p>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setDraftCheckout((current) => ({
+                                        ...current,
+                                        paymentAmount: Math.round(Number(current.draft.total_price) / 2),
+                                    }))}
+                                    className={`rounded-xl border px-3 py-3 text-sm font-bold ${
+                                        draftCheckout.paymentAmount < Number(draftCheckout.draft.total_price)
+                                            ? 'border-amber-500 bg-amber-500/10 text-amber-300'
+                                            : 'border-white/10 text-white/50'
+                                    }`}
+                                >
+                                    Cọc 50%
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setDraftCheckout((current) => ({
+                                        ...current,
+                                        paymentAmount: Number(current.draft.total_price),
+                                    }))}
+                                    className={`rounded-xl border px-3 py-3 text-sm font-bold ${
+                                        draftCheckout.paymentAmount === Number(draftCheckout.draft.total_price)
+                                            ? 'border-amber-500 bg-amber-500/10 text-amber-300'
+                                            : 'border-white/10 text-white/50'
+                                    }`}
+                                >
+                                    Thanh toán 100%
+                                </button>
+                            </div>
+
+                            <div className="text-center">
+                                <p className="text-xs text-white/50">Số tiền cần thanh toán</p>
+                                <p className="mt-1 text-2xl font-black text-white">
+                                    {Number(draftCheckout.paymentAmount).toLocaleString('vi-VN')} VNĐ
+                                </p>
+                                <img
+                                    src={`https://img.vietqr.io/image/MB-0987654321-compact.png?amount=${draftCheckout.paymentAmount}&addInfo=Thanh toan phong&accountName=KHACH SAN TIVI`}
+                                    alt="Mã QR thanh toán"
+                                    className="mx-auto mt-3 h-40 w-40 rounded-xl border border-white/10 bg-white p-1"
+                                />
+                            </div>
+
+                            <button
+                                type="button"
+                                disabled={draftActionLoading === draftCheckout.draft.id}
+                                onClick={() => handleConfirmDraft(draftCheckout.draft.id, draftCheckout.paymentAmount)}
+                                className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white disabled:opacity-50"
+                            >
+                                {draftActionLoading === draftCheckout.draft.id
+                                    ? 'Đang xác nhận...'
+                                    : 'Xác nhận đã chuyển khoản'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setDraftCheckout(null)}
+                                className="w-full py-1 text-xs text-white/50 hover:text-white"
+                            >
+                                Quay lại
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
 
