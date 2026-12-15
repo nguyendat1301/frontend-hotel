@@ -29,7 +29,19 @@ const unauthenticatedEndpoints = new Set([
   '/forgot-password',
   '/reset-password',
   '/logout',
+  '/refresh',
   '/profile',
+  '/chatbot',
+]);
+
+const noRefreshEndpoints = new Set([
+  '/login',
+  '/google-login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+  '/logout',
+  '/refresh',
   '/chatbot',
 ]);
 
@@ -38,13 +50,37 @@ const getRequestPath = (url = '') => {
   return pathname.replace(/^\/api(?=\/)/, '').replace(/\/$/, '') || '/';
 };
 
-// Handle expired sessions without forcing a full page reload.
+let refreshPromise = null;
+
+// Refresh expired access tokens once before failing the request or expiring the session.
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const originalRequest = error.config;
+    const requestPath = getRequestPath(originalRequest?.url);
     if (
       error.response?.status === 401 &&
-      !unauthenticatedEndpoints.has(getRequestPath(error.config?.url))
+      originalRequest &&
+      !originalRequest._retry &&
+      !noRefreshEndpoints.has(requestPath)
+    ) {
+      originalRequest._retry = true;
+      try {
+        refreshPromise = refreshPromise || api.post('/refresh').finally(() => {
+          refreshPromise = null;
+        });
+        await refreshPromise;
+        return api(originalRequest);
+      } catch {
+        if (!unauthenticatedEndpoints.has(requestPath)) {
+          window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT));
+        }
+        return Promise.reject(error);
+      }
+    }
+    if (
+      error.response?.status === 401 &&
+      !unauthenticatedEndpoints.has(requestPath)
     ) {
       window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT));
     }

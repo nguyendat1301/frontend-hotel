@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { FiMessageSquare, FiX, FiSend, FiMinimize2, FiBook } from 'react-icons/fi';
 import {
     sendChatMessage,
+    confirmBookingProposal,
     confirmBookingDraft,
     cancelBookingDraft,
 } from '../services/chatbotService';
@@ -49,7 +50,13 @@ const CATEGORY_LABELS = {
 // ============================================================
 
 /** Bubble tin nhắn */
-function MessageBubble({ msg, onOpenDraftPayment, onCancelDraft, draftActionLoading }) {
+function MessageBubble({
+    msg,
+    onConfirmProposal,
+    onOpenDraftPayment,
+    onCancelDraft,
+    draftActionLoading,
+}) {
     const isUser = msg.role === 'user';
 
     return (
@@ -74,6 +81,42 @@ function MessageBubble({ msg, onOpenDraftPayment, onCancelDraft, draftActionLoad
                 >
                     {msg.text}
                 </div>
+
+                {!isUser && msg.bookingProposal && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-white/80">
+                        <p className="font-bold text-amber-300">Đề xuất đặt phòng</p>
+                        <p>Loại phòng: {msg.bookingProposal.room_name}</p>
+                        <p>Nhận phòng: {msg.bookingProposal.check_in_date}</p>
+                        <p>Trả phòng: {msg.bookingProposal.check_out_date}</p>
+                        <p>Số khách: {msg.bookingProposal.guest_count}</p>
+                        <p>Số phòng: {msg.bookingProposal.room_count}</p>
+                        <p>Tổng: {Number(msg.bookingProposal.total_price).toLocaleString('vi-VN')} VNĐ</p>
+                        <p className="mt-1 text-amber-200">Chưa giữ phòng</p>
+                        {msg.proposalState === 'replaced' ? (
+                            <p className="mt-2 text-white/50">Đề xuất này đã được thay thế.</p>
+                        ) : (
+                            <>
+                                {msg.proposalNotice && (
+                                    <p className="mt-2 text-amber-200">{msg.proposalNotice}</p>
+                                )}
+                                {msg.proposalError ? (
+                                    <p className="mt-2 text-white/60">{msg.proposalError}</p>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        disabled={draftActionLoading === msg.bookingProposal.id}
+                                        onClick={() => onConfirmProposal(msg.bookingProposal.id)}
+                                        className="mt-2 rounded-lg bg-amber-500 px-3 py-1.5 font-bold text-black disabled:opacity-50"
+                                    >
+                                        {draftActionLoading === msg.bookingProposal.id
+                                            ? 'Đang xác nhận...'
+                                            : 'Xác nhận'}
+                                    </button>
+                                )}
+                            </>
+                        )}
+                    </div>
+                )}
 
                 {!isUser && msg.draft && (
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-white/80">
@@ -256,13 +299,18 @@ export default function ChatbotWidget() {
 
             if (historyGenerationRef.current !== generation) return;
             setMessages((prev) => [
-                ...prev,
+                ...prev.map((msg) => (
+                    data.bookingProposal && msg.bookingProposal
+                        ? { ...msg, proposalState: 'replaced' }
+                        : msg
+                )),
                 {
                     id: Date.now() + 1,
                     role: 'bot',
                     text: data.answer,
                     sources: data.sources || [],
                     draft: data.bookingDraft || null,
+                    bookingProposal: data.bookingProposal || null,
                     draftNotice: data.bookingDraftNotice || null,
                 },
             ]);
@@ -293,6 +341,73 @@ export default function ChatbotWidget() {
             }
         }
     }, [input, isLoading, messages, buildHistory]);
+
+    const handleConfirmProposal = useCallback(async (proposalId) => {
+        const generation = historyGenerationRef.current;
+        setDraftActionLoading(proposalId);
+        try {
+            const result = await confirmBookingProposal(proposalId);
+            if (historyGenerationRef.current !== generation) return;
+            if (!result.draft) {
+                throw new Error('Phản hồi xác nhận đề xuất không có booking draft.');
+            }
+            setMessages((prev) => prev.map((msg) => (
+                msg.bookingProposal?.id === proposalId && msg.proposalState !== 'replaced'
+                    ? {
+                        ...msg,
+                        text: 'Đã giữ tạm phòng thành công. Vui lòng kiểm tra thông tin bên dưới.',
+                        bookingProposal: null,
+                        draft: result.draft,
+                        proposalNotice: null,
+                        proposalError: null,
+                    }
+                    : msg
+            )));
+        } catch (error) {
+            if (historyGenerationRef.current !== generation) return;
+            const status = error.response?.status;
+            const errorData = error.response?.data;
+            if (status === 409 && errorData?.priceChanged && errorData.bookingProposal) {
+                setMessages((prev) => prev.map((msg) => (
+                    msg.bookingProposal?.id === proposalId && msg.proposalState !== 'replaced'
+                        ? {
+                            ...msg,
+                            text: 'Giá phòng đã thay đổi. Vui lòng xem lại đề xuất mới.',
+                            bookingProposal: errorData.bookingProposal,
+                            proposalNotice: null,
+                            proposalError: null,
+                        }
+                        : msg
+                )));
+            } else if (status === 404 || status === 409) {
+                const reason = status === 404
+                    ? 'Đề xuất đã hết hạn hoặc không còn tồn tại.'
+                    : 'Phòng không còn trống hoặc đề xuất đã được sử dụng.';
+                setMessages((prev) => prev.map((msg) => (
+                    msg.bookingProposal?.id === proposalId && msg.proposalState !== 'replaced'
+                        ? {
+                            ...msg,
+                            proposalError: `${reason} Hãy nhắn lại với bot để tạo đề xuất mới.`,
+                        }
+                        : msg
+                )));
+            } else {
+                setMessages((prev) => prev.map((msg) => (
+                    msg.bookingProposal?.id === proposalId && msg.proposalState !== 'replaced'
+                        ? {
+                            ...msg,
+                            proposalNotice: errorData?.message
+                                || 'Không thể xác nhận đề xuất lúc này. Vui lòng thử lại.',
+                        }
+                        : msg
+                )));
+            }
+        } finally {
+            if (historyGenerationRef.current === generation) {
+                setDraftActionLoading(null);
+            }
+        }
+    }, []);
 
     const handleKeyDown = (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
@@ -446,6 +561,7 @@ export default function ChatbotWidget() {
                                     <MessageBubble
                                         key={msg.id}
                                         msg={msg}
+                                        onConfirmProposal={handleConfirmProposal}
                                         onOpenDraftPayment={handleOpenDraftPayment}
                                         onCancelDraft={handleCancelDraft}
                                         draftActionLoading={draftActionLoading}
