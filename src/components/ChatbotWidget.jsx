@@ -45,6 +45,11 @@ const CATEGORY_LABELS = {
     contact: 'Liên hệ',
 };
 
+const formatDate = (date) => {
+    const [year, month, day] = String(date || '').slice(0, 10).split('-');
+    return year && month && day ? `${day}/${month}/${year}` : date;
+};
+
 // ============================================================
 // SUB-COMPONENTS
 // ============================================================
@@ -86,14 +91,20 @@ function MessageBubble({
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-white/80">
                         <p className="font-bold text-amber-300">Đề xuất đặt phòng</p>
                         <p>Loại phòng: {msg.bookingProposal.room_name}</p>
-                        <p>Nhận phòng: {msg.bookingProposal.check_in_date}</p>
-                        <p>Trả phòng: {msg.bookingProposal.check_out_date}</p>
+                        <p>Nhận phòng: {formatDate(msg.bookingProposal.check_in_date)}</p>
+                        <p>Trả phòng: {formatDate(msg.bookingProposal.check_out_date)}</p>
                         <p>Số khách: {msg.bookingProposal.guest_count}</p>
                         <p>Số phòng: {msg.bookingProposal.room_count}</p>
+                        <p>Số đêm: {msg.bookingProposal.nights}</p>
+                        <p>Giá mỗi đêm: {Number(msg.bookingProposal.price_per_night).toLocaleString('vi-VN')} VNĐ</p>
                         <p>Tổng: {Number(msg.bookingProposal.total_price).toLocaleString('vi-VN')} VNĐ</p>
                         <p className="mt-1 text-amber-200">Chưa giữ phòng</p>
-                        {msg.proposalState === 'replaced' ? (
-                            <p className="mt-2 text-white/50">Đề xuất này đã được thay thế.</p>
+                        {msg.proposalState ? (
+                            <p className="mt-2 text-white/50">
+                                {msg.proposalState === 'replaced' && 'Đề xuất này đã được thay thế.'}
+                                {msg.proposalState === 'handled' && 'Đề xuất này đã được xử lý.'}
+                                {msg.proposalState === 'cancelled' && 'Đề xuất này đã được hủy.'}
+                            </p>
                         ) : (
                             <>
                                 {msg.proposalNotice && (
@@ -298,10 +309,17 @@ export default function ChatbotWidget() {
             );
 
             if (historyGenerationRef.current !== generation) return;
+            const proposalUpdateState = data.bookingDraft
+                ? 'handled'
+                : data.proposalCancelled
+                    ? 'cancelled'
+                    : data.bookingProposal
+                        ? 'replaced'
+                        : null;
             setMessages((prev) => [
                 ...prev.map((msg) => (
-                    data.bookingProposal && msg.bookingProposal
-                        ? { ...msg, proposalState: 'replaced' }
+                    msg.bookingProposal && !msg.proposalState && !msg.proposalError && proposalUpdateState
+                        ? { ...msg, proposalState: proposalUpdateState }
                         : msg
                 )),
                 {
