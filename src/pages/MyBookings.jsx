@@ -6,6 +6,12 @@ import { useAuth } from '../hooks/useAuth.js';
 import { bookingService } from '../services/bookingService';
 import { formatDateOnly } from '../utils/dateOnly';
 
+const PAYMENT_STATUS_DISPLAY = {
+  PAID: { label: '✓ Đã xong', className: 'text-green-600' },
+  PARTIAL_PAID: { label: 'Một phần', className: 'text-amber-500' },
+  UNPAID: { label: 'Chưa thanh toán', className: 'text-red-500' },
+};
+
 const MyBookings = () => {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -230,11 +236,8 @@ const MyBookings = () => {
 
                     <div className="flex justify-between items-center text-sm border-b border-gray-50 pb-2">
                       <span className="text-gray-500">Thanh toán:</span>
-                      <span className={`font-bold ${booking.payment_status === 'PAID' ? 'text-green-600' :
-                        booking.payment_status === 'PARTIAL_PAID' ? 'text-amber-500' : 'text-red-500'
-                        }`}>
-                        {booking.payment_status === 'PAID' ? '✓ Đã xong' :
-                          booking.payment_status === 'PARTIAL_PAID' ? 'Một phần (50%)' : 'Chưa thanh toán'}
+                      <span className={`font-bold ${PAYMENT_STATUS_DISPLAY[booking.payment_status]?.className || 'text-red-500'}`}>
+                        {PAYMENT_STATUS_DISPLAY[booking.payment_status]?.label || 'Chưa thanh toán'}
                       </span>
                     </div>
 

@@ -20,6 +20,12 @@ const updateStatus = (id, data) => api.put(`/bookings/${id}/status`, data);
 
 const payFull = (id, data) => api.post(`/bookings/${id}/pay-full`, data);
 
+const confirmPayment = (bookingId, paymentId) =>
+    api.post(`/bookings/${bookingId}/payments/${paymentId}/confirm`);
+
+const rejectPayment = (bookingId, paymentId) =>
+    api.post(`/bookings/${bookingId}/payments/${paymentId}/reject`);
+
 const deleteBooking = (id) => api.delete(`/bookings/${id}`);
 
 export const bookingService = {
@@ -29,5 +35,7 @@ export const bookingService = {
     getMyBookings,
     updateStatus,
     payFull,
+    confirmPayment,
+    rejectPayment,
     deleteBooking,
 };

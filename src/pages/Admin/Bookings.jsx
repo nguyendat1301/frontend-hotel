@@ -23,6 +23,7 @@ const Bookings = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBooking, setEditingBooking] = useState(null);
   const [formData, setFormData] = useState({ status: "BOOKED", payFull: false });
+  const [paymentActionLoading, setPaymentActionLoading] = useState(null);
 
   const [filters, setFilters] = useState({
     status: "",
@@ -94,6 +95,22 @@ const Bookings = () => {
       fetchBookings(currentPage);
     } catch {
       alert("Không thể xóa");
+    }
+  };
+
+  const handlePaymentAction = async (bookingId, paymentId, action) => {
+    setPaymentActionLoading(paymentId);
+    try {
+      if (action === "confirm") {
+        await bookingService.confirmPayment(bookingId, paymentId);
+      } else {
+        await bookingService.rejectPayment(bookingId, paymentId);
+      }
+      await fetchBookings(currentPage);
+    } catch (err) {
+      alert(err.response?.data?.message || `Không thể ${action === "confirm" ? "xác nhận" : "từ chối"} khoản thanh toán.`);
+    } finally {
+      setPaymentActionLoading(null);
     }
   };
 
@@ -178,6 +195,9 @@ const Bookings = () => {
           limit={6}
           onEdit={openModal}
           onDelete={handleDelete}
+          onConfirmPayment={(bookingId, paymentId) => handlePaymentAction(bookingId, paymentId, "confirm")}
+          onRejectPayment={(bookingId, paymentId) => handlePaymentAction(bookingId, paymentId, "reject")}
+          paymentActionLoading={paymentActionLoading}
         />
 
         {/* PAGINATION */}
