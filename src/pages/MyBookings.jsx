@@ -12,6 +12,16 @@ const PAYMENT_STATUS_DISPLAY = {
   UNPAID: { label: 'Chưa thanh toán', className: 'text-red-500' },
 };
 
+const PAYMENT_ITEM_STATUS_LABEL = {
+  PAID: 'Đã xác nhận',
+  PENDING: 'Chờ xác nhận',
+  FAILED: 'Đã từ chối / Hủy',
+};
+
+const hasConfirmedPayment = (booking) =>
+  Number(booking?.paid_amount) > 0
+  || booking?.payments?.some((payment) => payment?.status === 'PAID');
+
 const MyBookings = () => {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -63,8 +73,15 @@ const MyBookings = () => {
       setNotification({ type: 'success', message: `Đã hủy đơn đặt phòng #${bookingToCancel.id}.` });
       setBookingToCancel(null);
       await fetchBookings();
-    } catch {
-      setNotification({ type: 'error', message: 'Không thể hủy phòng. Vui lòng thử lại.' });
+    } catch (err) {
+      const status = err.response?.status;
+      const serverMessage = err.response?.data?.message;
+      setNotification({
+        type: 'error',
+        message: status >= 400 && status < 500 && serverMessage
+          ? serverMessage
+          : 'Không thể hủy phòng. Vui lòng thử lại.',
+      });
     } finally {
       setIsCancelling(false);
     }
@@ -241,6 +258,23 @@ const MyBookings = () => {
                       </span>
                     </div>
 
+                    {booking.payments?.length > 0 && (
+                      <div className="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 text-xs">
+                        {booking.payments.map((payment) => (
+                          <div key={payment.id} className="flex items-center justify-between gap-2 text-slate-600">
+                            <span className="font-medium">
+                              {Number(payment.amount).toLocaleString()}₫ · {PAYMENT_ITEM_STATUS_LABEL[payment.status] || payment.status}
+                            </span>
+                            {payment.status === 'PAID' && payment.paid_at && (
+                              <span className="text-[11px] text-slate-400">
+                                Ngày thanh toán: {formatDateOnly(payment.paid_at)}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {booking.remaining_amount > 0 && (
                       <div className="bg-amber-50 p-3 rounded-xl flex justify-between items-center border border-amber-100">
                         <span className="text-xs text-amber-700 uppercase font-bold tracking-tight">Dư nợ:</span>
@@ -262,12 +296,24 @@ const MyBookings = () => {
                       )}
 
                       {booking.status?.toLowerCase() === 'booked' && (
-                        <button
-                          onClick={() => setBookingToCancel(booking)}
-                          className="flex-1 border border-gray-200 hover:border-red-500 hover:bg-red-50 text-gray-500 hover:text-red-600 py-3 rounded-xl text-sm font-semibold transition cursor-pointer"
-                        >
-                          Hủy đơn đặt
-                        </button>
+                        hasConfirmedPayment(booking) ? (
+                          <button
+                            type="button"
+                            disabled
+                            title="Đơn đã có khoản thanh toán được xác nhận. Vui lòng liên hệ lễ tân để hủy."
+                            className="flex-1 border border-gray-200 bg-gray-100 text-gray-400 py-3 rounded-xl text-xs font-semibold cursor-not-allowed px-2"
+                          >
+                            Liên hệ lễ tân để hủy
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setBookingToCancel(booking)}
+                            className="flex-1 border border-gray-200 hover:border-red-500 hover:bg-red-50 text-gray-500 hover:text-red-600 py-3 rounded-xl text-sm font-semibold transition cursor-pointer"
+                          >
+                            Hủy đơn đặt
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
