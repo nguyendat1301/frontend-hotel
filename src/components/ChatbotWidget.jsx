@@ -7,6 +7,10 @@ import {
     cancelBookingDraft,
 } from '../services/chatbotService';
 import { CHATBOT_HISTORY_CLEAR_EVENT } from '../services/authEvents';
+import { useAuth } from '../hooks/useAuth';
+
+const PHONE_FORMAT_REGEX = /^(?=.*\d)[0-9+\s().-]{8,20}$/;
+const CUSTOMER_INFO_ERROR_CODES = new Set(['CUSTOMER_INFO_REQUIRED', 'CUSTOMER_INFO_INVALID']);
 
 // ============================================================
 // CONSTANTS
@@ -227,6 +231,7 @@ export default function ChatbotWidget() {
     const [draftCheckout, setDraftCheckout] = useState(null);
 
     const messagesEndRef = useRef(null);
+    const { user } = useAuth();
     const inputRef = useRef(null);
     const historyGenerationRef = useRef(0);
 
@@ -436,16 +441,46 @@ export default function ChatbotWidget() {
 
     const handleOpenDraftPayment = useCallback((draft) => {
         const total = Number(draft.total_price) || 0;
-        setDraftCheckout({ draft, paymentAmount: Math.round(total / 2) });
+        setDraftCheckout({
+            draft,
+            paymentAmount: Math.round(total / 2),
+            customerForm: null,
+            customerError: null,
+        });
     }, []);
 
-    const handleConfirmDraft = useCallback(async (draftId, paymentAmount) => {
+    const handleConfirmDraft = useCallback(async (draftId, paymentAmount, customerForm = null) => {
+        let customerPayload = {};
+        if (customerForm) {
+            const fullName = String(customerForm.full_name || '').trim();
+            const phone = String(customerForm.phone || '').trim();
+            const email = String(customerForm.email || '').trim();
+            const idCard = String(customerForm.id_card || '').trim();
+            let validationError = null;
+            if (!fullName) validationError = 'Vui lòng nhập họ tên khách hàng.';
+            else if (fullName.length > 150) validationError = 'Họ tên không được vượt quá 150 ký tự.';
+            else if (!phone) validationError = 'Vui lòng nhập số điện thoại khách hàng.';
+            else if (phone.length > 20) validationError = 'Số điện thoại không được vượt quá 20 ký tự.';
+            else if (!PHONE_FORMAT_REGEX.test(phone)) {
+                validationError = 'Số điện thoại không hợp lệ (8-20 ký tự, chỉ gồm số, +, khoảng trắng, -, ., (, )).';
+            } else if (email.length > 150) validationError = 'Email không được vượt quá 150 ký tự.';
+            else if (idCard.length > 50) validationError = 'Số CCCD/Passport không được vượt quá 50 ký tự.';
+
+            if (validationError) {
+                setDraftCheckout((current) => (current ? { ...current, customerError: validationError } : current));
+                return;
+            }
+            customerPayload = { full_name: fullName, phone, email, id_card: idCard };
+        }
+
         const generation = historyGenerationRef.current;
         setDraftActionLoading(draftId);
+        setDraftCheckout((current) => (current ? { ...current, customerError: null } : current));
         try {
             const result = await confirmBookingDraft(draftId, {
                 payment_amount: paymentAmount,
                 payment_method: 'transfer',
+                ...customerPayload,
             });
             if (historyGenerationRef.current !== generation) return;
             setDraftCheckout(null);
@@ -463,7 +498,34 @@ export default function ChatbotWidget() {
             ]);
         } catch (error) {
             if (historyGenerationRef.current !== generation) return;
+            const status = error.response?.status;
             const errorData = error.response?.data;
+            if (status === 400 && CUSTOMER_INFO_ERROR_CODES.has(errorData?.code)) {
+                setDraftCheckout((current) => (current?.draft?.id === draftId ? {
+                    ...current,
+                    customerForm: current.customerForm || {
+                        full_name: user?.user_name || '',
+                        phone: '',
+                        email: user?.email || '',
+                        id_card: '',
+                    },
+                    customerError: errorData?.message || 'Vui lòng bổ sung thông tin khách hàng hợp lệ.',
+                } : current));
+                return;
+            }
+            if ((status === 409 && errorData?.status === 'EXPIRED') || status === 404) {
+                setDraftCheckout(null);
+                setMessages((prev) => [
+                    ...prev.map((msg) => (msg.draft?.id === draftId ? { ...msg, draft: null } : msg)),
+                    {
+                        id: Date.now(),
+                        role: 'bot',
+                        text: 'Bản giữ phòng đã hết hạn hoặc không còn tồn tại. Vui lòng nhắn lại với bot để tạo bản giữ phòng mới.',
+                        sources: [],
+                    },
+                ]);
+                return;
+            }
             if (errorData?.priceChanged) {
                 setMessages((prev) => prev.map((msg) => (
                     msg.draft?.id === draftId
@@ -471,6 +533,7 @@ export default function ChatbotWidget() {
                         : msg
                 )));
                 setDraftCheckout((current) => current?.draft?.id === draftId ? {
+                    ...current,
                     draft: { ...current.draft, total_price: errorData.total_price },
                     paymentAmount: Math.round(Number(errorData.total_price) / 2),
                 } : current);
@@ -489,7 +552,7 @@ export default function ChatbotWidget() {
                 setDraftActionLoading(null);
             }
         }
-    }, []);
+    }, [user]);
 
     const handleCancelDraft = useCallback(async (draftId) => {
         const generation = historyGenerationRef.current;
@@ -642,7 +705,7 @@ export default function ChatbotWidget() {
 
             {draftCheckout && (
                 <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
-                    <div className="w-full max-w-sm rounded-2xl bg-[#181818] border border-white/10 shadow-2xl">
+                    <div className="w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl bg-[#181818] border border-white/10 shadow-2xl">
                         <div className="rounded-t-2xl bg-amber-500 px-5 py-4 text-black">
                             <p className="font-bold">Thanh toán đặt phòng</p>
                             <p className="text-xs opacity-70">Chọn thanh toán cọc hoặc thanh toán toàn bộ</p>
@@ -708,10 +771,89 @@ export default function ChatbotWidget() {
                                 />
                             </div>
 
+                            {draftCheckout.customerForm && (
+                                <div className="space-y-2.5 rounded-xl border border-amber-500/30 bg-white/5 p-3 text-xs">
+                                    <p className="font-semibold text-amber-300">
+                                        Bổ sung thông tin khách hàng lần đầu đặt phòng
+                                    </p>
+                                    {draftCheckout.customerError && (
+                                        <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+                                            {draftCheckout.customerError}
+                                        </p>
+                                    )}
+                                    <div className="space-y-1">
+                                        <label className="block text-[11px] text-white/70">Họ và tên *</label>
+                                        <input
+                                            type="text"
+                                            required
+                                            maxLength={150}
+                                            value={draftCheckout.customerForm.full_name}
+                                            onChange={(e) => setDraftCheckout((current) => ({
+                                                ...current,
+                                                customerError: null,
+                                                customerForm: { ...current.customerForm, full_name: e.target.value },
+                                            }))}
+                                            placeholder="Nguyễn Văn A"
+                                            className="w-full rounded-lg border border-white/15 bg-black/40 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className="block text-[11px] text-white/70">Số điện thoại *</label>
+                                        <input
+                                            type="tel"
+                                            required
+                                            maxLength={20}
+                                            value={draftCheckout.customerForm.phone}
+                                            onChange={(e) => setDraftCheckout((current) => ({
+                                                ...current,
+                                                customerError: null,
+                                                customerForm: { ...current.customerForm, phone: e.target.value },
+                                            }))}
+                                            placeholder="0901234567"
+                                            className="w-full rounded-lg border border-white/15 bg-black/40 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className="block text-[11px] text-white/70">Email</label>
+                                        <input
+                                            type="email"
+                                            maxLength={150}
+                                            value={draftCheckout.customerForm.email}
+                                            onChange={(e) => setDraftCheckout((current) => ({
+                                                ...current,
+                                                customerError: null,
+                                                customerForm: { ...current.customerForm, email: e.target.value },
+                                            }))}
+                                            placeholder="example@gmail.com"
+                                            className="w-full rounded-lg border border-white/15 bg-black/40 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className="block text-[11px] text-white/70">CCCD / Passport (tùy chọn)</label>
+                                        <input
+                                            type="text"
+                                            maxLength={50}
+                                            value={draftCheckout.customerForm.id_card}
+                                            onChange={(e) => setDraftCheckout((current) => ({
+                                                ...current,
+                                                customerError: null,
+                                                customerForm: { ...current.customerForm, id_card: e.target.value },
+                                            }))}
+                                            placeholder="012345678901"
+                                            className="w-full rounded-lg border border-white/15 bg-black/40 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
                             <button
                                 type="button"
                                 disabled={draftActionLoading === draftCheckout.draft.id}
-                                onClick={() => handleConfirmDraft(draftCheckout.draft.id, draftCheckout.paymentAmount)}
+                                onClick={() => handleConfirmDraft(
+                                    draftCheckout.draft.id,
+                                    draftCheckout.paymentAmount,
+                                    draftCheckout.customerForm
+                                )}
                                 className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white disabled:opacity-50"
                             >
                                 {draftActionLoading === draftCheckout.draft.id
