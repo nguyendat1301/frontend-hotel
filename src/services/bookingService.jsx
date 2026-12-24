@@ -16,6 +16,8 @@ const getBookings = (config) => api.get("/bookings", config);
 
 const getMyBookings = (config) => api.get("/bookings/my-bookings", config);
 
+const getPaymentInstructions = (id) => api.get(`/bookings/${id}/payment-instructions`);
+
 const updateStatus = (id, data) => api.put(`/bookings/${id}/status`, data);
 
 const payFull = (id, data) => api.post(`/bookings/${id}/pay-full`, data);
@@ -33,6 +35,7 @@ export const bookingService = {
     scanIdCard,
     getBookings,
     getMyBookings,
+    getPaymentInstructions,
     updateStatus,
     payFull,
     confirmPayment,

@@ -7,6 +7,7 @@ import {
     cancelBookingDraft,
 } from '../services/chatbotService';
 import { CHATBOT_HISTORY_CLEAR_EVENT } from '../services/authEvents';
+import { bookingService } from '../services/bookingService';
 import { useAuth } from '../hooks/useAuth';
 
 const PHONE_FORMAT_REGEX = /^(?=.*\d)[0-9+\s().-]{8,20}$/;
@@ -229,6 +230,7 @@ export default function ChatbotWidget() {
     const [showQuick, setShowQuick] = useState(true);
     const [draftActionLoading, setDraftActionLoading] = useState(null);
     const [draftCheckout, setDraftCheckout] = useState(null);
+    const [postBookingPayment, setPostBookingPayment] = useState(null);
 
     const messagesEndRef = useRef(null);
     const { user } = useAuth();
@@ -248,6 +250,7 @@ export default function ChatbotWidget() {
             setShowQuick(true);
             setDraftActionLoading(null);
             setDraftCheckout(null);
+            setPostBookingPayment(null);
         };
 
         window.addEventListener(CHATBOT_HISTORY_CLEAR_EVENT, clearHistory);
@@ -492,10 +495,44 @@ export default function ChatbotWidget() {
                 {
                     id: Date.now(),
                     role: 'bot',
-                    text: `${result.message}. Mã đặt phòng: ${result.bookingId}`,
+                    text: `${result.message}. Mã đặt phòng: #${result.bookingId}. Đơn đang chờ thanh toán.`,
                     sources: [],
                 },
             ]);
+            const createdBookingId = Number(result.bookingId);
+            if (Number.isInteger(createdBookingId) && createdBookingId > 0) {
+                setPostBookingPayment({
+                    bookingId: createdBookingId,
+                    loading: true,
+                    error: null,
+                    data: null,
+                    qrFailed: false,
+                    copiedField: null,
+                });
+                try {
+                    const { data } = await bookingService.getPaymentInstructions(createdBookingId);
+                    if (historyGenerationRef.current !== generation) return;
+                    setPostBookingPayment({
+                        bookingId: createdBookingId,
+                        loading: false,
+                        error: null,
+                        data,
+                        qrFailed: false,
+                        copiedField: null,
+                    });
+                } catch (instructionsError) {
+                    if (historyGenerationRef.current !== generation) return;
+                    setPostBookingPayment({
+                        bookingId: createdBookingId,
+                        loading: false,
+                        error: instructionsError.response?.data?.message
+                            || 'Không thể tải hướng dẫn chuyển khoản. Bạn có thể xem lại trong mục Phòng của tôi.',
+                        data: null,
+                        qrFailed: false,
+                        copiedField: null,
+                    });
+                }
+            }
         } catch (error) {
             if (historyGenerationRef.current !== generation) return;
             const status = error.response?.status;
@@ -764,11 +801,9 @@ export default function ChatbotWidget() {
                                 <p className="mt-1 text-2xl font-black text-white">
                                     {Number(draftCheckout.paymentAmount).toLocaleString('vi-VN')} VNĐ
                                 </p>
-                                <img
-                                    src={`https://img.vietqr.io/image/MB-0987654321-compact.png?amount=${draftCheckout.paymentAmount}&addInfo=Thanh toan phong&accountName=KHACH SAN TIVI`}
-                                    alt="Mã QR thanh toán"
-                                    className="mx-auto mt-3 h-40 w-40 rounded-xl border border-white/10 bg-white p-1"
-                                />
+                                <p className="mt-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                                    Mã QR chuyển khoản sẽ hiển thị ngay sau khi đặt phòng.
+                                </p>
                             </div>
 
                             {draftCheckout.customerForm && (
@@ -857,8 +892,8 @@ export default function ChatbotWidget() {
                                 className="w-full rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white disabled:opacity-50"
                             >
                                 {draftActionLoading === draftCheckout.draft.id
-                                    ? 'Đang xác nhận...'
-                                    : 'Xác nhận đã chuyển khoản'}
+                                    ? 'Đang đặt phòng...'
+                                    : 'Đặt phòng'}
                             </button>
                             <button
                                 type="button"
@@ -866,6 +901,126 @@ export default function ChatbotWidget() {
                                 className="w-full py-1 text-xs text-white/50 hover:text-white"
                             >
                                 Quay lại
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {postBookingPayment && (
+                <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4">
+                    <div className="w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl bg-[#181818] border border-white/10 shadow-2xl">
+                        <div className="rounded-t-2xl bg-emerald-600 px-5 py-4 text-white">
+                            <p className="font-bold">Hướng dẫn chuyển khoản · Đơn #{postBookingPayment.bookingId}</p>
+                            <p className="text-xs opacity-90">
+                                Đơn đang chờ thanh toán · Đang chờ lễ tân đối soát
+                            </p>
+                        </div>
+                        <div className="space-y-3 p-5 text-xs text-white/85">
+                            {postBookingPayment.loading && (
+                                <p className="py-6 text-center text-white/60">Đang tải thông tin chuyển khoản...</p>
+                            )}
+                            {postBookingPayment.error && (
+                                <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-red-300">
+                                    {postBookingPayment.error}
+                                </p>
+                            )}
+                            {postBookingPayment.data && (
+                                <>
+                                    <p className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                                        Vui lòng chuyển khoản trong vòng <strong>{postBookingPayment.data.hold_hours} giờ</strong>.
+                                        Sau khi chuyển khoản, đơn sẽ ở trạng thái đang chờ lễ tân đối soát.
+                                    </p>
+
+                                    {postBookingPayment.data.qr_url && !postBookingPayment.qrFailed && (
+                                        <div className="flex justify-center py-1">
+                                            <img
+                                                src={postBookingPayment.data.qr_url}
+                                                alt="Mã QR chuyển khoản"
+                                                onError={() => setPostBookingPayment((current) => (
+                                                    current ? { ...current, qrFailed: true } : current
+                                                ))}
+                                                className="h-44 w-44 rounded-xl border border-white/10 bg-white p-1"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {postBookingPayment.data.bank_configured ? (
+                                        <div className="space-y-2 rounded-xl border border-white/10 bg-white/5 p-3">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-white/50">Ngân hàng:</span>
+                                                <span className="font-semibold text-white">{postBookingPayment.data.bank_name}</span>
+                                            </div>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-white/50">Số tài khoản:</span>
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="font-mono font-bold text-white">{postBookingPayment.data.account_no}</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            navigator.clipboard?.writeText(postBookingPayment.data.account_no);
+                                                            setPostBookingPayment((c) => (c ? { ...c, copiedField: 'account_no' } : c));
+                                                        }}
+                                                        className="rounded border border-white/20 px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-white/10"
+                                                    >
+                                                        {postBookingPayment.copiedField === 'account_no' ? 'Đã chép' : 'Sao chép'}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-white/50">Chủ tài khoản:</span>
+                                                <span className="font-semibold text-white text-right">{postBookingPayment.data.account_name}</span>
+                                            </div>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-white/50">Số tiền:</span>
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="font-bold text-amber-300">
+                                                        {Number(postBookingPayment.data.pending_amount).toLocaleString('vi-VN')} VNĐ
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            navigator.clipboard?.writeText(String(Math.round(postBookingPayment.data.pending_amount)));
+                                                            setPostBookingPayment((c) => (c ? { ...c, copiedField: 'amount' } : c));
+                                                        }}
+                                                        className="rounded border border-white/20 px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-white/10"
+                                                    >
+                                                        {postBookingPayment.copiedField === 'amount' ? 'Đã chép' : 'Sao chép'}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-white/50">Nội dung CK:</span>
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="font-mono font-bold text-emerald-300">
+                                                        {postBookingPayment.data.transfer_content}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            navigator.clipboard?.writeText(postBookingPayment.data.transfer_content);
+                                                            setPostBookingPayment((c) => (c ? { ...c, copiedField: 'ref' } : c));
+                                                        }}
+                                                        className="rounded border border-white/20 px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-white/10"
+                                                    >
+                                                        {postBookingPayment.copiedField === 'ref' ? 'Đã chép' : 'Sao chép'}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200">
+                                            Chưa cấu hình tài khoản nhận chuyển khoản. Vui lòng thanh toán tại quầy hoặc liên hệ lễ tân.
+                                        </p>
+                                    )}
+                                </>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setPostBookingPayment(null)}
+                                className="w-full rounded-xl bg-amber-500 px-4 py-2.5 font-bold text-black hover:bg-amber-400"
+                            >
+                                Đóng
                             </button>
                         </div>
                     </div>

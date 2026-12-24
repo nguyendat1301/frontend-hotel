@@ -288,8 +288,13 @@ const BookingPage = () => {
       };
 
       const res = await bookingService.createBooking(payload);
-      alert(`🎉 Đặt thành công ${res.data.total_rooms || selectedRooms.length} phòng! Mã đơn hàng: #${res.data.bookingId}. Chúng tôi đã gửi email xác nhận cho bạn.`);
-      navigate("/my-bookings");
+      const createdBookingId = Number(res.data?.bookingId);
+      const holdHours = Number(res.data?.hold_hours) || 48;
+      const validBookingId = Number.isInteger(createdBookingId) && createdBookingId > 0 ? createdBookingId : null;
+      alert(
+        `Đặt phòng thành công${validBookingId ? ` #${validBookingId}` : ""}! Đơn đang chờ thanh toán, vui lòng chuyển khoản trong vòng ${holdHours} giờ.`
+      );
+      navigate(validBookingId ? `/my-bookings?pay=${validBookingId}` : "/my-bookings");
     } catch (err) {
       const status = err.response?.status;
       const errData = err.response?.data;

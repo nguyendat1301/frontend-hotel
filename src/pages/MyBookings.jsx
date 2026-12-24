@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, X, XCircle } from 'lucide-react';
 import Navbar from '../components/Home/HomeNavabar';
 import { useAuth } from '../hooks/useAuth.js';
@@ -22,18 +22,28 @@ const hasConfirmedPayment = (booking) =>
   Number(booking?.paid_amount) > 0
   || booking?.payments?.some((payment) => payment?.status === 'PAID');
 
+const hasPendingPayment = (booking) =>
+  booking?.status?.toLowerCase() !== 'cancelled'
+  && booking?.payments?.some((payment) => payment?.status === 'PENDING');
+
+const parsePositiveIntParam = (value) => {
+  if (!value || !/^[1-9]\d*$/.test(String(value).trim())) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+};
+
 const MyBookings = () => {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [payingBooking, setPayingBooking] = useState(null);
+  const [transferModal, setTransferModal] = useState(null);
   const [bookingToCancel, setBookingToCancel] = useState(null);
   const [notification, setNotification] = useState(null);
   const [isCancelling, setIsCancelling] = useState(false);
-  const [isPaying, setIsPaying] = useState(false);
 
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     if (!notification) return undefined;
@@ -87,24 +97,53 @@ const MyBookings = () => {
     }
   };
 
-  const confirmPayFull = async (bookingId) => {
-    setIsPaying(true);
+  const openTransferInstructions = useCallback(async (bookingId) => {
+    setTransferModal({
+      bookingId,
+      loading: true,
+      error: null,
+      data: null,
+      qrFailed: false,
+      copiedField: null,
+    });
     try {
-      const res = await bookingService.payFull(bookingId, {
-        payment_method: 'transfer',
+      const { data } = await bookingService.getPaymentInstructions(bookingId);
+      setTransferModal({
+        bookingId,
+        loading: false,
+        error: null,
+        data,
+        qrFailed: false,
+        copiedField: null,
       });
-      setNotification({
-        type: 'success',
-        message: res.data.message || 'Thanh toán thành công.',
+    } catch (err) {
+      setTransferModal({
+        bookingId,
+        loading: false,
+        error: err.response?.data?.message || 'Không thể tải hướng dẫn chuyển khoản.',
+        data: null,
+        qrFailed: false,
+        copiedField: null,
       });
-      setPayingBooking(null);
-      await fetchBookings();
-    } catch {
-      setNotification({ type: 'error', message: 'Thanh toán không thành công. Vui lòng thử lại.' });
-    } finally {
-      setIsPaying(false);
     }
-  };
+  }, []);
+
+  const closeTransferModal = useCallback(() => {
+    setTransferModal(null);
+    if (searchParams.has('pay')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('pay');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!user) return;
+    const payBookingId = parsePositiveIntParam(searchParams.get('pay'));
+    if (payBookingId) {
+      openTransferInstructions(payBookingId);
+    }
+  }, [user, searchParams, openTransferInstructions]);
 
   // Helper render badges (Màu sắc nhẹ nhàng hơn cho nền trắng)
   const renderStatusBadge = (status) => {
@@ -275,26 +314,35 @@ const MyBookings = () => {
                       </div>
                     )}
 
-                    {booking.remaining_amount > 0 && (
-                      <div className="bg-amber-50 p-3 rounded-xl flex justify-between items-center border border-amber-100">
-                        <span className="text-xs text-amber-700 uppercase font-bold tracking-tight">Dư nợ:</span>
-                        <span className="text-amber-600 font-black">
-                          {Number(booking.remaining_amount).toLocaleString()}đ
-                        </span>
+                    {hasPendingPayment(booking) && (
+                      <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-xs text-blue-800 space-y-2">
+                        <p className="font-semibold">Đang chờ lễ tân đối soát chuyển khoản</p>
+                        <button
+                          type="button"
+                          onClick={() => openTransferInstructions(booking.id)}
+                          className="w-full rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-2 text-xs font-bold text-white transition cursor-pointer"
+                        >
+                          Xem hướng dẫn chuyển khoản &amp; mã QR
+                        </button>
+                      </div>
+                    )}
+
+                    {booking.remaining_amount > 0 && booking.status?.toLowerCase() !== 'cancelled' && (
+                      <div className="bg-amber-50 p-3 rounded-xl border border-amber-100 space-y-1">
+                        <div className="flex justify-between items-center">
+                          <span className="text-xs text-amber-700 uppercase font-bold tracking-tight">Dư nợ:</span>
+                          <span className="text-amber-600 font-black">
+                            {Number(booking.remaining_amount).toLocaleString()}đ
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-amber-700">
+                          Thanh toán tại quầy hoặc liên hệ hotline.
+                        </p>
                       </div>
                     )}
 
                     {/* ACTION BUTTONS */}
                     <div className="flex gap-3 pt-2">
-                      {booking.remaining_amount > 0 && booking.status !== 'cancelled' && (
-                        <button
-                          onClick={() => setPayingBooking(booking)}
-                          className="flex-1 bg-amber-500 hover:bg-amber-600 text-white py-3 rounded-xl text-sm font-bold transition shadow-md shadow-amber-200 cursor-pointer"
-                        >
-                          Thanh toán ngay
-                        </button>
-                      )}
-
                       {booking.status?.toLowerCase() === 'booked' && (
                         hasConfirmedPayment(booking) ? (
                           <button
@@ -371,40 +419,148 @@ const MyBookings = () => {
         </div>
       )}
 
-      {/* QR PAYMENT MODAL - Trắng trên nền Overlay xám nhẹ */}
-      {payingBooking && (
-        <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-md flex justify-center items-center z-[100] p-4">
-          <div className="bg-white border border-gray-100 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl animate-in zoom-in duration-300">
-            <div className="p-8 text-center">
-              <h2 className="text-2xl font-black text-gray-900 mb-1">Thanh toán</h2>
-              <p className="text-gray-500 text-sm mb-6 font-medium">Phòng {payingBooking.room_number}</p>
-
-              <div className="bg-gray-50 p-4 rounded-2xl mb-8 border border-gray-100">
-                <p className="text-xs text-gray-400 uppercase font-bold tracking-widest mb-1">Cần thanh toán:</p>
-                <p className="text-3xl font-black text-amber-600">{Number(payingBooking.remaining_amount).toLocaleString()}₫</p>
+      {/* MODAL HƯỚNG DẪN CHUYỂN KHOẢN SAU KHI ĐẶT PHÒNG */}
+      {transferModal && (
+        <div
+          className="fixed inset-0 bg-gray-900/60 backdrop-blur-md flex justify-center items-center z-[100] p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeTransferModal();
+          }}
+        >
+          <div className="bg-white border border-gray-100 rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-black text-gray-900">
+                    Hướng dẫn chuyển khoản · Đơn #{transferModal.bookingId}
+                  </h2>
+                  <p className="text-xs text-blue-700 font-medium mt-0.5">
+                    Đang chờ lễ tân đối soát
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeTransferModal}
+                  aria-label="Đóng hướng dẫn chuyển khoản"
+                  className="text-slate-400 hover:text-slate-700"
+                >
+                  <X size={20} />
+                </button>
               </div>
 
-              <div className="flex justify-center mb-8 bg-gray-50 p-6 rounded-3xl mx-auto w-fit shadow-inner">
-                <img
-                  src={`https://img.vietqr.io/image/MB-0987654321-compact.png?amount=${payingBooking.remaining_amount}&addInfo=Thanh toan no phong ${payingBooking.room_number}&accountName=KHACH SAN TIVI`}
-                  alt="QR Code"
-                  className="w-44 h-44 mix-blend-multiply"
-                />
-              </div>
+              {transferModal.loading && (
+                <p className="py-8 text-center text-sm text-gray-500">Đang tải thông tin chuyển khoản...</p>
+              )}
+
+              {transferModal.error && (
+                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {transferModal.error}
+                </div>
+              )}
+
+              {transferModal.data && (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                    Vui lòng chuyển khoản trong vòng <strong>{transferModal.data.hold_hours} giờ</strong>.
+                    Sau khi chuyển khoản, đơn ở trạng thái <strong>đang chờ lễ tân đối soát</strong>.
+                  </div>
+
+                  {transferModal.data.qr_url && !transferModal.qrFailed && (
+                    <div className="flex justify-center bg-gray-50 p-4 rounded-2xl border border-gray-100">
+                      <img
+                        src={transferModal.data.qr_url}
+                        alt="Mã QR chuyển khoản"
+                        onError={() => setTransferModal((current) => (
+                          current ? { ...current, qrFailed: true } : current
+                        ))}
+                        className="w-48 h-48"
+                      />
+                    </div>
+                  )}
+
+                  {transferModal.data.bank_configured ? (
+                    <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Ngân hàng:</span>
+                        <span className="font-bold text-slate-900">{transferModal.data.bank_name}</span>
+                      </div>
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-slate-500">Số tài khoản:</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900">{transferModal.data.account_no}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(transferModal.data.account_no);
+                              setTransferModal((c) => (c ? { ...c, copiedField: 'account_no' } : c));
+                            }}
+                            className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                          >
+                            {transferModal.copiedField === 'account_no' ? 'Đã chép' : 'Sao chép'}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Chủ tài khoản:</span>
+                        <span className="font-bold text-slate-900 text-right">{transferModal.data.account_name}</span>
+                      </div>
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-slate-500">Số tiền chuyển:</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-black text-amber-600">
+                            {Number(transferModal.data.pending_amount).toLocaleString()}₫
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(String(Math.round(transferModal.data.pending_amount)));
+                              setTransferModal((c) => (c ? { ...c, copiedField: 'amount' } : c));
+                            }}
+                            className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                          >
+                            {transferModal.copiedField === 'amount' ? 'Đã chép' : 'Sao chép'}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-slate-500">Nội dung CK:</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-emerald-700">
+                            {transferModal.data.transfer_content}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(transferModal.data.transfer_content);
+                              setTransferModal((c) => (c ? { ...c, copiedField: 'ref' } : c));
+                            }}
+                            className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                          >
+                            {transferModal.copiedField === 'ref' ? 'Đã chép' : 'Sao chép'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                      Chưa cấu hình tài khoản ngân hàng. Vui lòng thanh toán tại quầy hoặc liên hệ hotline.
+                    </div>
+                  )}
+
+                  {transferModal.data.remaining_amount > 0 && (
+                    <p className="text-xs text-slate-500 text-center">
+                      Dư nợ còn lại ({Number(transferModal.data.remaining_amount).toLocaleString()}₫): thanh toán tại quầy hoặc liên hệ hotline.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <button
-                disabled={isPaying}
-                onClick={() => confirmPayFull(payingBooking.id)}
-                className="w-full bg-amber-500 hover:bg-amber-600 text-white font-bold py-4 rounded-2xl shadow-xl shadow-amber-200 transition-all mb-4 disabled:cursor-not-allowed disabled:opacity-60"
+                type="button"
+                onClick={closeTransferModal}
+                className="w-full rounded-xl bg-slate-900 hover:bg-black text-white font-bold py-3 text-sm transition cursor-pointer"
               >
-                {isPaying ? 'Đang xác nhận...' : 'Tôi đã chuyển khoản'}
-              </button>
-
-              <button
-                onClick={() => setPayingBooking(null)}
-                className="w-full text-gray-400 font-bold py-2 hover:text-gray-600 transition-colors"
-              >
-                Để sau
+                Đóng
               </button>
             </div>
           </div>

@@ -103,24 +103,34 @@ const BookingTable = ({
                       <div key={payment.id} className="mt-2 rounded-lg border border-slate-100 p-2 text-xs">
                         <p>{Number(payment.amount).toLocaleString()}₫ · {{ PENDING: "Chờ xác nhận", PAID: "Đã nhận", FAILED: "Đã từ chối" }[payment.status] || payment.status} · {payment.payment_method}</p>
                         {payment.status === "PENDING" && (
-                          <div className="mt-1 flex gap-2">
-                            <button
-                              type="button"
-                              disabled={paymentActionLoading === payment.id}
-                              onClick={() => onConfirmPayment(b.id, payment.id)}
-                              className="rounded bg-emerald-600 px-2 py-1 font-semibold text-white disabled:opacity-50"
-                            >
-                              {paymentActionLoading === payment.id ? "Đang gửi..." : "Xác nhận đã nhận chuyển khoản"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={paymentActionLoading === payment.id}
-                              onClick={() => onRejectPayment(b.id, payment.id)}
-                              className="rounded border border-red-200 px-2 py-1 font-semibold text-red-600 disabled:opacity-50"
-                            >
-                              Từ chối
-                            </button>
-                          </div>
+                          <>
+                            {b.expected_transfer_ref && (
+                              <p className="mt-1 text-[11px] text-slate-600">
+                                Nội dung CK mong đợi:{" "}
+                                <span className="font-mono font-bold text-indigo-700">
+                                  {b.expected_transfer_ref}
+                                </span>
+                              </p>
+                            )}
+                            <div className="mt-1 flex gap-2">
+                              <button
+                                type="button"
+                                disabled={paymentActionLoading === payment.id}
+                                onClick={() => onConfirmPayment(b.id, payment.id)}
+                                className="rounded bg-emerald-600 px-2 py-1 font-semibold text-white disabled:opacity-50"
+                              >
+                                {paymentActionLoading === payment.id ? "Đang gửi..." : "Xác nhận đã nhận chuyển khoản"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={paymentActionLoading === payment.id}
+                                onClick={() => onRejectPayment(b.id, payment.id)}
+                                className="rounded border border-red-200 px-2 py-1 font-semibold text-red-600 disabled:opacity-50"
+                              >
+                                Từ chối
+                              </button>
+                            </div>
+                          </>
                         )}
                       </div>
                     ))}

@@ -16,8 +16,6 @@ const PaymentModal = ({
         ? selectedRooms
         : (selectedRoom ? [selectedRoom] : []);
 
-    const roomNumbersText = rooms.map(r => r.room_number).join(", ");
-
     return (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex justify-center items-center z-[70] p-4 overflow-y-auto">
             <div className="bg-white rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl animate-in zoom-in duration-300 my-8">
@@ -111,13 +109,8 @@ const PaymentModal = ({
                         <p className="text-3xl font-black text-slate-900">{paymentAmount.toLocaleString()}₫</p>
                     </div>
 
-                    <div className="flex flex-col items-center py-2">
-                        <img
-                            src={`https://img.vietqr.io/image/MB-0987654321-compact.png?amount=${paymentAmount}&addInfo=Thanh toan phong ${roomNumbersText || form.full_name}&accountName=KHACH SAN TIVI`}
-                            alt="Mã QR Thanh toán"
-                            className="w-44 h-44 rounded-xl shadow-md border border-slate-200"
-                        />
-                        <p className="text-xs text-slate-500 mt-2 text-center">Quét mã QR để chuyển khoản thanh toán</p>
+                    <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 px-4 py-3 text-center text-xs text-indigo-700">
+                        Mã QR và thông tin chuyển khoản sẽ hiển thị ngay sau khi đặt phòng.
                     </div>
 
                     <button
@@ -125,7 +118,7 @@ const PaymentModal = ({
                         onClick={() => onConfirm("transfer")}
                         className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-4 rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2 mt-4 cursor-pointer"
                     >
-                        Xác nhận đã chuyển khoản
+                        Đặt phòng
                     </button>
 
                     <button
