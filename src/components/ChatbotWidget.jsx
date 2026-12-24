@@ -8,6 +8,7 @@ import {
 } from '../services/chatbotService';
 import { CHATBOT_HISTORY_CLEAR_EVENT } from '../services/authEvents';
 import { bookingService } from '../services/bookingService';
+import { copyText } from '../utils/clipboard';
 import { useAuth } from '../hooks/useAuth';
 
 const PHONE_FORMAT_REGEX = /^(?=.*\d)[0-9+\s().-]{8,20}$/;
@@ -507,7 +508,7 @@ export default function ChatbotWidget() {
                     error: null,
                     data: null,
                     qrFailed: false,
-                    copiedField: null,
+                    copyState: null,
                 });
                 try {
                     const { data } = await bookingService.getPaymentInstructions(createdBookingId);
@@ -518,7 +519,7 @@ export default function ChatbotWidget() {
                         error: null,
                         data,
                         qrFailed: false,
-                        copiedField: null,
+                        copyState: null,
                     });
                 } catch (instructionsError) {
                     if (historyGenerationRef.current !== generation) return;
@@ -529,7 +530,7 @@ export default function ChatbotWidget() {
                             || 'Không thể tải hướng dẫn chuyển khoản. Bạn có thể xem lại trong mục Phòng của tôi.',
                         data: null,
                         qrFailed: false,
-                        copiedField: null,
+                        copyState: null,
                     });
                 }
             }
@@ -913,7 +914,11 @@ export default function ChatbotWidget() {
                         <div className="rounded-t-2xl bg-emerald-600 px-5 py-4 text-white">
                             <p className="font-bold">Hướng dẫn chuyển khoản · Đơn #{postBookingPayment.bookingId}</p>
                             <p className="text-xs opacity-90">
-                                Đơn đang chờ thanh toán · Đang chờ lễ tân đối soát
+                                {Number(postBookingPayment.data?.paid_amount) > 0
+                                    ? (Number(postBookingPayment.data?.remaining_amount) === 0
+                                        ? 'Đã xác nhận thanh toán đủ'
+                                        : 'Đã xác nhận một phần thanh toán')
+                                    : 'Chờ thanh toán. Lễ tân sẽ xác nhận sau khi nhận được tiền'}
                             </p>
                         </div>
                         <div className="space-y-3 p-5 text-xs text-white/85">
@@ -929,7 +934,7 @@ export default function ChatbotWidget() {
                                 <>
                                     <p className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
                                         Vui lòng chuyển khoản trong vòng <strong>{postBookingPayment.data.hold_hours} giờ</strong>.
-                                        Sau khi chuyển khoản, đơn sẽ ở trạng thái đang chờ lễ tân đối soát.
+                                        Lễ tân sẽ xác nhận sau khi nhận được tiền.
                                     </p>
 
                                     {postBookingPayment.data.qr_url && !postBookingPayment.qrFailed && (
@@ -957,13 +962,18 @@ export default function ChatbotWidget() {
                                                     <span className="font-mono font-bold text-white">{postBookingPayment.data.account_no}</span>
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
-                                                            navigator.clipboard?.writeText(postBookingPayment.data.account_no);
-                                                            setPostBookingPayment((c) => (c ? { ...c, copiedField: 'account_no' } : c));
+                                                        onClick={async () => {
+                                                            const ok = await copyText(postBookingPayment.data.account_no);
+                                                            setPostBookingPayment((c) => (c ? {
+                                                                ...c,
+                                                                copyState: { field: 'account_no', status: ok ? 'copied' : 'failed' },
+                                                            } : c));
                                                         }}
                                                         className="rounded border border-white/20 px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-white/10"
                                                     >
-                                                        {postBookingPayment.copiedField === 'account_no' ? 'Đã chép' : 'Sao chép'}
+                                                        {postBookingPayment.copyState?.field === 'account_no'
+                                                            ? (postBookingPayment.copyState.status === 'copied' ? 'Đã chép' : 'Hãy chép thủ công')
+                                                            : 'Sao chép'}
                                                     </button>
                                                 </div>
                                             </div>
@@ -979,13 +989,18 @@ export default function ChatbotWidget() {
                                                     </span>
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
-                                                            navigator.clipboard?.writeText(String(Math.round(postBookingPayment.data.pending_amount)));
-                                                            setPostBookingPayment((c) => (c ? { ...c, copiedField: 'amount' } : c));
+                                                        onClick={async () => {
+                                                            const ok = await copyText(Math.round(postBookingPayment.data.pending_amount));
+                                                            setPostBookingPayment((c) => (c ? {
+                                                                ...c,
+                                                                copyState: { field: 'amount', status: ok ? 'copied' : 'failed' },
+                                                            } : c));
                                                         }}
                                                         className="rounded border border-white/20 px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-white/10"
                                                     >
-                                                        {postBookingPayment.copiedField === 'amount' ? 'Đã chép' : 'Sao chép'}
+                                                        {postBookingPayment.copyState?.field === 'amount'
+                                                            ? (postBookingPayment.copyState.status === 'copied' ? 'Đã chép' : 'Hãy chép thủ công')
+                                                            : 'Sao chép'}
                                                     </button>
                                                 </div>
                                             </div>
@@ -997,13 +1012,18 @@ export default function ChatbotWidget() {
                                                     </span>
                                                     <button
                                                         type="button"
-                                                        onClick={() => {
-                                                            navigator.clipboard?.writeText(postBookingPayment.data.transfer_content);
-                                                            setPostBookingPayment((c) => (c ? { ...c, copiedField: 'ref' } : c));
+                                                        onClick={async () => {
+                                                            const ok = await copyText(postBookingPayment.data.transfer_content);
+                                                            setPostBookingPayment((c) => (c ? {
+                                                                ...c,
+                                                                copyState: { field: 'ref', status: ok ? 'copied' : 'failed' },
+                                                            } : c));
                                                         }}
                                                         className="rounded border border-white/20 px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-white/10"
                                                     >
-                                                        {postBookingPayment.copiedField === 'ref' ? 'Đã chép' : 'Sao chép'}
+                                                        {postBookingPayment.copyState?.field === 'ref'
+                                                            ? (postBookingPayment.copyState.status === 'copied' ? 'Đã chép' : 'Hãy chép thủ công')
+                                                            : 'Sao chép'}
                                                     </button>
                                                 </div>
                                             </div>

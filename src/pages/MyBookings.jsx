@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, X, XCircle } from 'lucide-react';
 import Navbar from '../components/Home/HomeNavabar';
 import { useAuth } from '../hooks/useAuth.js';
 import { bookingService } from '../services/bookingService';
+import { copyText } from '../utils/clipboard';
 import { formatDateOnly } from '../utils/dateOnly';
 
 const PAYMENT_STATUS_DISPLAY = {
@@ -104,7 +105,7 @@ const MyBookings = () => {
       error: null,
       data: null,
       qrFailed: false,
-      copiedField: null,
+      copyState: null,
     });
     try {
       const { data } = await bookingService.getPaymentInstructions(bookingId);
@@ -114,7 +115,7 @@ const MyBookings = () => {
         error: null,
         data,
         qrFailed: false,
-        copiedField: null,
+        copyState: null,
       });
     } catch (err) {
       setTransferModal({
@@ -123,7 +124,7 @@ const MyBookings = () => {
         error: err.response?.data?.message || 'Không thể tải hướng dẫn chuyển khoản.',
         data: null,
         qrFailed: false,
-        copiedField: null,
+        copyState: null,
       });
     }
   }, []);
@@ -434,8 +435,14 @@ const MyBookings = () => {
                   <h2 className="text-xl font-black text-gray-900">
                     Hướng dẫn chuyển khoản · Đơn #{transferModal.bookingId}
                   </h2>
-                  <p className="text-xs text-blue-700 font-medium mt-0.5">
-                    Đang chờ lễ tân đối soát
+                  <p className={`text-xs font-medium mt-0.5 ${
+                    Number(transferModal.data?.paid_amount) > 0 ? 'text-emerald-700' : 'text-blue-700'
+                  }`}>
+                    {Number(transferModal.data?.paid_amount) > 0
+                      ? (Number(transferModal.data?.remaining_amount) === 0
+                        ? 'Đã xác nhận thanh toán đủ'
+                        : 'Đã xác nhận một phần thanh toán')
+                      : 'Chờ thanh toán. Lễ tân sẽ xác nhận sau khi nhận được tiền'}
                   </p>
                 </div>
                 <button
@@ -462,7 +469,7 @@ const MyBookings = () => {
                 <div className="space-y-4">
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                     Vui lòng chuyển khoản trong vòng <strong>{transferModal.data.hold_hours} giờ</strong>.
-                    Sau khi chuyển khoản, đơn ở trạng thái <strong>đang chờ lễ tân đối soát</strong>.
+                    Lễ tân sẽ xác nhận sau khi nhận được tiền.
                   </div>
 
                   {transferModal.data.qr_url && !transferModal.qrFailed && (
@@ -490,13 +497,18 @@ const MyBookings = () => {
                           <span className="font-mono font-bold text-slate-900">{transferModal.data.account_no}</span>
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(transferModal.data.account_no);
-                              setTransferModal((c) => (c ? { ...c, copiedField: 'account_no' } : c));
+                            onClick={async () => {
+                              const ok = await copyText(transferModal.data.account_no);
+                              setTransferModal((c) => (c ? {
+                                ...c,
+                                copyState: { field: 'account_no', status: ok ? 'copied' : 'failed' },
+                              } : c));
                             }}
                             className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
                           >
-                            {transferModal.copiedField === 'account_no' ? 'Đã chép' : 'Sao chép'}
+                            {transferModal.copyState?.field === 'account_no'
+                              ? (transferModal.copyState.status === 'copied' ? 'Đã chép' : 'Hãy chép thủ công')
+                              : 'Sao chép'}
                           </button>
                         </div>
                       </div>
@@ -512,13 +524,18 @@ const MyBookings = () => {
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(String(Math.round(transferModal.data.pending_amount)));
-                              setTransferModal((c) => (c ? { ...c, copiedField: 'amount' } : c));
+                            onClick={async () => {
+                              const ok = await copyText(Math.round(transferModal.data.pending_amount));
+                              setTransferModal((c) => (c ? {
+                                ...c,
+                                copyState: { field: 'amount', status: ok ? 'copied' : 'failed' },
+                              } : c));
                             }}
                             className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
                           >
-                            {transferModal.copiedField === 'amount' ? 'Đã chép' : 'Sao chép'}
+                            {transferModal.copyState?.field === 'amount'
+                              ? (transferModal.copyState.status === 'copied' ? 'Đã chép' : 'Hãy chép thủ công')
+                              : 'Sao chép'}
                           </button>
                         </div>
                       </div>
@@ -530,13 +547,18 @@ const MyBookings = () => {
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(transferModal.data.transfer_content);
-                              setTransferModal((c) => (c ? { ...c, copiedField: 'ref' } : c));
+                            onClick={async () => {
+                              const ok = await copyText(transferModal.data.transfer_content);
+                              setTransferModal((c) => (c ? {
+                                ...c,
+                                copyState: { field: 'ref', status: ok ? 'copied' : 'failed' },
+                              } : c));
                             }}
                             className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
                           >
-                            {transferModal.copiedField === 'ref' ? 'Đã chép' : 'Sao chép'}
+                            {transferModal.copyState?.field === 'ref'
+                              ? (transferModal.copyState.status === 'copied' ? 'Đã chép' : 'Hãy chép thủ công')
+                              : 'Sao chép'}
                           </button>
                         </div>
                       </div>
