@@ -18,6 +18,12 @@ const getMyBookings = (config) => api.get("/bookings/my-bookings", config);
 
 const getPaymentInstructions = (id) => api.get(`/bookings/${id}/payment-instructions`);
 
+const createSepayCheckout = (bookingId) =>
+    api.post("/payments/sepay/create", { bookingId });
+
+const getSepayPaymentResult = (invoice) =>
+    api.get("/payments/sepay/result", { params: { invoice } });
+
 const updateStatus = (id, data) => api.put(`/bookings/${id}/status`, data);
 
 const payFull = (id, data) => api.post(`/bookings/${id}/pay-full`, data);
@@ -36,6 +42,8 @@ export const bookingService = {
     getBookings,
     getMyBookings,
     getPaymentInstructions,
+    createSepayCheckout,
+    getSepayPaymentResult,
     updateStatus,
     payFull,
     confirmPayment,

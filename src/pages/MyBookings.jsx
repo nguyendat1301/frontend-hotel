@@ -6,6 +6,7 @@ import { useAuth } from '../hooks/useAuth.js';
 import { bookingService } from '../services/bookingService';
 import { copyText } from '../utils/clipboard';
 import { formatDateOnly } from '../utils/dateOnly';
+import { canPayWithSepay, submitSepayCheckoutForm } from '../utils/sepayCheckout';
 
 const PAYMENT_STATUS_DISPLAY = {
   PAID: { label: '✓ Đã xong', className: 'text-green-600' },
@@ -38,6 +39,8 @@ const MyBookings = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [transferModal, setTransferModal] = useState(null);
+  const [sepaySubmitting, setSepaySubmitting] = useState(false);
+  const [sepayError, setSepayError] = useState(null);
   const [bookingToCancel, setBookingToCancel] = useState(null);
   const [notification, setNotification] = useState(null);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -99,6 +102,8 @@ const MyBookings = () => {
   };
 
   const openTransferInstructions = useCallback(async (bookingId) => {
+    setSepayError(null);
+    setSepaySubmitting(false);
     setTransferModal({
       bookingId,
       loading: true,
@@ -573,6 +578,37 @@ const MyBookings = () => {
                     <p className="text-xs text-slate-500 text-center">
                       Dư nợ còn lại ({Number(transferModal.data.remaining_amount).toLocaleString()}₫): thanh toán tại quầy hoặc liên hệ hotline.
                     </p>
+                  )}
+
+                  {canPayWithSepay(transferModal.data) && (
+                    <div className="space-y-2 border-t border-slate-100 pt-3">
+                      {sepayError && (
+                        <div className="rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">
+                          {sepayError}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        disabled={sepaySubmitting}
+                        onClick={async () => {
+                          setSepaySubmitting(true);
+                          setSepayError(null);
+                          try {
+                            const res = await bookingService.createSepayCheckout(transferModal.bookingId);
+                            submitSepayCheckoutForm(res.data);
+                          } catch (err) {
+                            setSepayError(
+                              err?.response?.data?.message ||
+                              'Không thể khởi tạo thanh toán qua SePay. Vui lòng thử lại.'
+                            );
+                            setSepaySubmitting(false);
+                          }
+                        }}
+                        className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 text-sm transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        {sepaySubmitting ? 'Đang chuyển sang SePay...' : 'Thanh toán qua SePay'}
+                      </button>
+                    </div>
                   )}
                 </div>
               )}

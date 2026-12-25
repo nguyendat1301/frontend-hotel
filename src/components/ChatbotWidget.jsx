@@ -9,6 +9,7 @@ import {
 import { CHATBOT_HISTORY_CLEAR_EVENT } from '../services/authEvents';
 import { bookingService } from '../services/bookingService';
 import { copyText } from '../utils/clipboard';
+import { canPayWithSepay, submitSepayCheckoutForm } from '../utils/sepayCheckout';
 import { useAuth } from '../hooks/useAuth';
 
 const PHONE_FORMAT_REGEX = /^(?=.*\d)[0-9+\s().-]{8,20}$/;
@@ -1032,6 +1033,44 @@ export default function ChatbotWidget() {
                                         <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200">
                                             Chưa cấu hình tài khoản nhận chuyển khoản. Vui lòng thanh toán tại quầy hoặc liên hệ lễ tân.
                                         </p>
+                                    )}
+
+                                    {canPayWithSepay(postBookingPayment.data) && (
+                                        <div className="space-y-2 border-t border-white/10 pt-2">
+                                            {postBookingPayment.sepayError && (
+                                                <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-[11px] text-red-300">
+                                                    {postBookingPayment.sepayError}
+                                                </p>
+                                            )}
+                                            <button
+                                                type="button"
+                                                disabled={postBookingPayment.sepaySubmitting}
+                                                onClick={async () => {
+                                                    setPostBookingPayment((c) => (c ? {
+                                                        ...c,
+                                                        sepaySubmitting: true,
+                                                        sepayError: null,
+                                                    } : c));
+                                                    try {
+                                                        const res = await bookingService.createSepayCheckout(postBookingPayment.bookingId);
+                                                        submitSepayCheckoutForm(res.data);
+                                                    } catch (err) {
+                                                        setPostBookingPayment((c) => (c ? {
+                                                            ...c,
+                                                            sepaySubmitting: false,
+                                                            sepayError:
+                                                                err?.response?.data?.message ||
+                                                                'Không thể khởi tạo thanh toán qua SePay. Vui lòng thử lại.',
+                                                        } : c));
+                                                    }
+                                                }}
+                                                className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                                            >
+                                                {postBookingPayment.sepaySubmitting
+                                                    ? 'Đang chuyển sang SePay...'
+                                                    : 'Thanh toán qua SePay'}
+                                            </button>
+                                        </div>
                                     )}
                                 </>
                             )}

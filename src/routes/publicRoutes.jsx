@@ -11,6 +11,7 @@ import ResetPassword from "../pages/ResetPassword";
 import Profile from "../pages/Profile";
 import About from "../pages/About";
 import FaqPolicy from "../pages/FaqPolicy";
+import SepayReturnPage from "../pages/SepayReturnPage";
 
 const publicRoutes = [
   { path: "/", element: <Home /> },
@@ -25,6 +26,7 @@ const publicRoutes = [
   { path: "/search", element: <SearchResults /> },
   { path: "/loading", element: <Loading /> },
   { path: "/my-bookings", element: <MyBookings /> },
+  { path: "/payment/sepay-return", element: <SepayReturnPage /> },
   { path: "/profile", element: <Profile /> },
   { path: "/forgot-password", element: <ForgotPassword /> },
   { path: "/reset-password", element: <ResetPassword /> },
