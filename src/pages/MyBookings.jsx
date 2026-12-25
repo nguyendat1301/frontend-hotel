@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, X, XCircle } from 'lucide-react';
 import Navbar from '../components/Home/HomeNavabar';
@@ -41,7 +41,17 @@ const MyBookings = () => {
   const [transferModal, setTransferModal] = useState(null);
   const [sepaySubmitting, setSepaySubmitting] = useState(false);
   const [sepayError, setSepayError] = useState(null);
+  const sepayTimeoutRef = useRef(null);
   const [bookingToCancel, setBookingToCancel] = useState(null);
+
+  const clearSepayTimeout = useCallback(() => {
+    if (sepayTimeoutRef.current) {
+      clearTimeout(sepayTimeoutRef.current);
+      sepayTimeoutRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearSepayTimeout(), [clearSepayTimeout]);
   const [notification, setNotification] = useState(null);
   const [isCancelling, setIsCancelling] = useState(false);
 
@@ -102,6 +112,7 @@ const MyBookings = () => {
   };
 
   const openTransferInstructions = useCallback(async (bookingId) => {
+    clearSepayTimeout();
     setSepayError(null);
     setSepaySubmitting(false);
     setTransferModal({
@@ -132,16 +143,19 @@ const MyBookings = () => {
         copyState: null,
       });
     }
-  }, []);
+  }, [clearSepayTimeout]);
 
   const closeTransferModal = useCallback(() => {
+    clearSepayTimeout();
+    setSepaySubmitting(false);
+    setSepayError(null);
     setTransferModal(null);
     if (searchParams.has('pay')) {
       const next = new URLSearchParams(searchParams);
       next.delete('pay');
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [clearSepayTimeout, searchParams, setSearchParams]);
 
   useEffect(() => {
     if (!user) return;
@@ -334,7 +348,7 @@ const MyBookings = () => {
                     )}
 
                     {booking.remaining_amount > 0 && booking.status?.toLowerCase() !== 'cancelled' && (
-                      <div className="bg-amber-50 p-3 rounded-xl border border-amber-100 space-y-1">
+                      <div className="bg-amber-50 p-3 rounded-xl border border-amber-100 space-y-2">
                         <div className="flex justify-between items-center">
                           <span className="text-xs text-amber-700 uppercase font-bold tracking-tight">Dư nợ:</span>
                           <span className="text-amber-600 font-black">
@@ -342,8 +356,17 @@ const MyBookings = () => {
                           </span>
                         </div>
                         <p className="text-[11px] text-amber-700">
-                          Thanh toán tại quầy hoặc liên hệ hotline.
+                          Thanh toán trực tuyến, chuyển khoản hoặc thanh toán tại quầy.
                         </p>
+                        {!hasPendingPayment(booking) && (
+                          <button
+                            type="button"
+                            onClick={() => openTransferInstructions(booking.id)}
+                            className="w-full rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-2 text-xs font-bold text-white transition cursor-pointer"
+                          >
+                            Thanh toán
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -521,29 +544,39 @@ const MyBookings = () => {
                         <span className="text-slate-500">Chủ tài khoản:</span>
                         <span className="font-bold text-slate-900 text-right">{transferModal.data.account_name}</span>
                       </div>
-                      <div className="flex justify-between items-center gap-2">
-                        <span className="text-slate-500">Số tiền chuyển:</span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-black text-amber-600">
-                            {Number(transferModal.data.pending_amount).toLocaleString()}₫
-                          </span>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const ok = await copyText(Math.round(transferModal.data.pending_amount));
-                              setTransferModal((c) => (c ? {
-                                ...c,
-                                copyState: { field: 'amount', status: ok ? 'copied' : 'failed' },
-                              } : c));
-                            }}
-                            className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
-                          >
-                            {transferModal.copyState?.field === 'amount'
-                              ? (transferModal.copyState.status === 'copied' ? 'Đã chép' : 'Hãy chép thủ công')
-                              : 'Sao chép'}
-                          </button>
-                        </div>
-                      </div>
+                      {(() => {
+                        const displayAmount = Number(transferModal.data.pending_amount) > 0
+                          ? Number(transferModal.data.pending_amount)
+                          : Number(transferModal.data.remaining_amount || 0);
+                        if (displayAmount <= 0) return null;
+                        return (
+                          <div className="flex justify-between items-center gap-2">
+                            <span className="text-slate-500">
+                              {Number(transferModal.data.pending_amount) > 0 ? 'Số tiền chuyển:' : 'Số tiền còn lại:'}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="font-black text-amber-600">
+                                {displayAmount.toLocaleString()}₫
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await copyText(Math.round(displayAmount));
+                                  setTransferModal((c) => (c ? {
+                                    ...c,
+                                    copyState: { field: 'amount', status: ok ? 'copied' : 'failed' },
+                                  } : c));
+                                }}
+                                className="rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                              >
+                                {transferModal.copyState?.field === 'amount'
+                                  ? (transferModal.copyState.status === 'copied' ? 'Đã chép' : 'Hãy chép thủ công')
+                                  : 'Sao chép'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                       <div className="flex justify-between items-center gap-2">
                         <span className="text-slate-500">Nội dung CK:</span>
                         <div className="flex items-center gap-2">
@@ -591,12 +624,20 @@ const MyBookings = () => {
                         type="button"
                         disabled={sepaySubmitting}
                         onClick={async () => {
+                          clearSepayTimeout();
                           setSepaySubmitting(true);
                           setSepayError(null);
                           try {
                             const res = await bookingService.createSepayCheckout(transferModal.bookingId);
                             submitSepayCheckoutForm(res.data);
+                            sepayTimeoutRef.current = setTimeout(() => {
+                              setSepaySubmitting(false);
+                              setSepayError(
+                                'Nếu trang chưa chuyển, hãy tắt tiện ích chặn cửa sổ hoặc thử lại.'
+                              );
+                            }, 8000);
                           } catch (err) {
+                            clearSepayTimeout();
                             setSepayError(
                               err?.response?.data?.message ||
                               'Không thể khởi tạo thanh toán qua SePay. Vui lòng thử lại.'

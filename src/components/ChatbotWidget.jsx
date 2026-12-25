@@ -238,6 +238,16 @@ export default function ChatbotWidget() {
     const { user } = useAuth();
     const inputRef = useRef(null);
     const historyGenerationRef = useRef(0);
+    const sepayTimeoutRef = useRef(null);
+
+    const clearSepayTimeout = useCallback(() => {
+        if (sepayTimeoutRef.current) {
+            clearTimeout(sepayTimeoutRef.current);
+            sepayTimeoutRef.current = null;
+        }
+    }, []);
+
+    useEffect(() => () => clearSepayTimeout(), [clearSepayTimeout]);
 
     // sessionId cố định cho tab này (dùng để theo dõi phiên)
     const sessionId = useRef(`session_${Date.now()}`);
@@ -1046,6 +1056,7 @@ export default function ChatbotWidget() {
                                                 type="button"
                                                 disabled={postBookingPayment.sepaySubmitting}
                                                 onClick={async () => {
+                                                    clearSepayTimeout();
                                                     setPostBookingPayment((c) => (c ? {
                                                         ...c,
                                                         sepaySubmitting: true,
@@ -1054,7 +1065,16 @@ export default function ChatbotWidget() {
                                                     try {
                                                         const res = await bookingService.createSepayCheckout(postBookingPayment.bookingId);
                                                         submitSepayCheckoutForm(res.data);
+                                                        sepayTimeoutRef.current = setTimeout(() => {
+                                                            setPostBookingPayment((c) => (c ? {
+                                                                ...c,
+                                                                sepaySubmitting: false,
+                                                                sepayError:
+                                                                    'Nếu trang chưa chuyển, hãy tắt tiện ích chặn cửa sổ hoặc thử lại.',
+                                                            } : c));
+                                                        }, 8000);
                                                     } catch (err) {
+                                                        clearSepayTimeout();
                                                         setPostBookingPayment((c) => (c ? {
                                                             ...c,
                                                             sepaySubmitting: false,
@@ -1076,7 +1096,10 @@ export default function ChatbotWidget() {
                             )}
                             <button
                                 type="button"
-                                onClick={() => setPostBookingPayment(null)}
+                                onClick={() => {
+                                    clearSepayTimeout();
+                                    setPostBookingPayment(null);
+                                }}
                                 className="w-full rounded-xl bg-amber-500 px-4 py-2.5 font-bold text-black hover:bg-amber-400"
                             >
                                 Đóng
