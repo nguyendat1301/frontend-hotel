@@ -15,6 +15,40 @@ import Pay from "../components/BookingPages/Pay";
 import DetailRoom from "../components/BookingPages/DetailRoom";
 import { calculateDateNights, getTodayDateOnly } from "../utils/dateOnly";
 
+const PHONE_FORMAT_REGEX = /^(?=.*\d)[0-9+\s().-]{8,20}$/;
+
+const validateCustomerForm = (values) => {
+  const errors = {};
+  const fullName = String(values.full_name || "").trim();
+  const phone = String(values.phone || "").trim();
+  const idCard = String(values.id_card || "").trim();
+  const email = String(values.email || "").trim();
+
+  if (!fullName) {
+    errors.full_name = "Vui lòng nhập họ và tên.";
+  } else if (fullName.length > 150) {
+    errors.full_name = "Họ và tên không được vượt quá 150 ký tự.";
+  }
+
+  if (!phone) {
+    errors.phone = "Vui lòng nhập số điện thoại.";
+  } else if (phone.length > 20) {
+    errors.phone = "Số điện thoại không được vượt quá 20 ký tự.";
+  } else if (!PHONE_FORMAT_REGEX.test(phone)) {
+    errors.phone = "Số điện thoại không hợp lệ (8-20 ký tự, chỉ gồm chữ số, +, khoảng trắng, -, ., (, )).";
+  }
+
+  if (idCard.length > 50) {
+    errors.id_card = "Số CCCD/Passport không được vượt quá 50 ký tự.";
+  }
+
+  if (email.length > 150) {
+    errors.email = "Email không được vượt quá 150 ký tự.";
+  }
+
+  return errors;
+};
+
 const BookingPage = () => {
   const [form, setForm] = useState({
     full_name: "",
@@ -24,6 +58,7 @@ const BookingPage = () => {
     check_in: "",
     check_out: ""
   });
+  const [formErrors, setFormErrors] = useState({});
 
   const [bookingSummary, setBookingSummary] = useState(null);
   const [paymentAmount, setPaymentAmount] = useState(0);
@@ -80,6 +115,7 @@ const BookingPage = () => {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setForm(prev => ({ ...prev, [name]: value }));
+    setFormErrors(prev => (prev[name] ? { ...prev, [name]: undefined } : prev));
 
     // Khi người dùng thay đổi ngày nhận hoặc ngày trả phòng
     if (name === "check_in" || name === "check_out") {
@@ -208,6 +244,12 @@ const BookingPage = () => {
     if (selectedRooms.length === 0) {
       return alert("Vui lòng chọn ít nhất một phòng trước khi tiếp tục!");
     }
+    const errors = validateCustomerForm(form);
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      return;
+    }
+    setFormErrors({});
     const total = calculateTotal();
     const updatedRooms = selectedRooms.map(r => ({
       ...r,
@@ -224,12 +266,18 @@ const BookingPage = () => {
   };
 
   const handleFinalBooking = async (method) => {
+    const errors = validateCustomerForm(form);
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      setBookingSummary(null);
+      return;
+    }
     try {
       const payload = {
-        full_name: form.full_name,
-        phone: form.phone,
-        email: form.email,
-        id_card: form.id_card,
+        full_name: form.full_name.trim(),
+        phone: form.phone.trim(),
+        email: form.email.trim(),
+        id_card: form.id_card.trim(),
         check_in_date: form.check_in,
         check_out_date: form.check_out,
         rooms: selectedRooms.map(r => ({
@@ -240,10 +288,30 @@ const BookingPage = () => {
       };
 
       const res = await bookingService.createBooking(payload);
-      alert(`🎉 Đặt thành công ${res.data.total_rooms || selectedRooms.length} phòng! Mã đơn hàng: #${res.data.bookingId}. Chúng tôi đã gửi email xác nhận cho bạn.`);
-      navigate("/my-bookings");
+      const createdBookingId = Number(res.data?.bookingId);
+      const holdHours = Number(res.data?.hold_hours) || 48;
+      const validBookingId = Number.isInteger(createdBookingId) && createdBookingId > 0 ? createdBookingId : null;
+      alert(
+        `Đặt phòng thành công${validBookingId ? ` #${validBookingId}` : ""}! Đơn đang chờ thanh toán, vui lòng chuyển khoản trong vòng ${holdHours} giờ.`
+      );
+      navigate(validBookingId ? `/my-bookings?pay=${validBookingId}` : "/my-bookings");
     } catch (err) {
-      alert(err.response?.data?.message || err.message || "Lỗi khi xử lý đơn đặt phòng!");
+      const status = err.response?.status;
+      const errData = err.response?.data;
+      if (status === 400 && (errData?.code === "CUSTOMER_INFO_REQUIRED" || errData?.code === "CUSTOMER_INFO_INVALID")) {
+        const msg = errData.message || "Thông tin khách hàng không hợp lệ.";
+        setBookingSummary(null);
+        setFormErrors((prev) => ({
+          ...prev,
+          ...( /điện thoại/i.test(msg) ? { phone: msg }
+            : /họ tên/i.test(msg) ? { full_name: msg }
+            : /cccd|passport/i.test(msg) ? { id_card: msg }
+            : /email/i.test(msg) ? { email: msg }
+            : { phone: msg }),
+        }));
+        return;
+      }
+      alert(errData?.message || err.message || "Lỗi khi xử lý đơn đặt phòng!");
     }
   };
   return (
@@ -262,44 +330,62 @@ const BookingPage = () => {
               </h2>
               <div className="grid md:grid-cols-2 gap-5">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase text-slate-400 ml-1">Họ và tên</label>
+                  <label className="text-xs font-bold uppercase text-slate-400 ml-1">Họ và tên *</label>
                   <input
                     name="full_name"
+                    required
+                    maxLength={150}
                     value={form.full_name}
                     onChange={handleChange}
                     placeholder="Nguyễn Văn A"
-                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                    className={`w-full px-4 py-3 rounded-xl border focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${formErrors.full_name ? "border-rose-400 bg-rose-50/40" : "border-slate-200"}`}
                   />
+                  {formErrors.full_name && (
+                    <p className="text-xs text-rose-600 ml-1">{formErrors.full_name}</p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold uppercase text-slate-400 ml-1">Số CCCD / Passport</label>
                   <input
                     name="id_card"
+                    maxLength={50}
                     value={form.id_card}
                     onChange={handleChange}
                     placeholder="012345678910"
-                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                    className={`w-full px-4 py-3 rounded-xl border focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${formErrors.id_card ? "border-rose-400 bg-rose-50/40" : "border-slate-200"}`}
                   />
+                  {formErrors.id_card && (
+                    <p className="text-xs text-rose-600 ml-1">{formErrors.id_card}</p>
+                  )}
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase text-slate-400 ml-1">Số điện thoại</label>
+                  <label className="text-xs font-bold uppercase text-slate-400 ml-1">Số điện thoại *</label>
                   <input
                     name="phone"
+                    required
+                    maxLength={20}
                     value={form.phone}
                     onChange={handleChange}
                     placeholder="0987654321"
-                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                    className={`w-full px-4 py-3 rounded-xl border focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${formErrors.phone ? "border-rose-400 bg-rose-50/40" : "border-slate-200"}`}
                   />
+                  {formErrors.phone && (
+                    <p className="text-xs text-rose-600 ml-1">{formErrors.phone}</p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold uppercase text-slate-400 ml-1">Địa chỉ Email</label>
                   <input
                     name="email"
+                    maxLength={150}
                     value={form.email}
                     onChange={handleChange}
                     placeholder="example@gmail.com"
-                    className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                    className={`w-full px-4 py-3 rounded-xl border focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${formErrors.email ? "border-rose-400 bg-rose-50/40" : "border-slate-200"}`}
                   />
+                  {formErrors.email && (
+                    <p className="text-xs text-rose-600 ml-1">{formErrors.email}</p>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold uppercase text-indigo-600 ml-1 flex items-center gap-1">
